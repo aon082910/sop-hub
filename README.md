@@ -2,8 +2,8 @@
 
 [![Build](https://github.com/aon082910/sop-hub/actions/workflows/build.yml/badge.svg)](https://github.com/aon082910/sop-hub/actions/workflows/build.yml)
 
-A self-hosted clone of [Scribe](https://scribe.com/): turn a workflow into a step-by-step
-visual guide, with AI help from either a local model (Ollama) or a cloud provider
+Turn a workflow into a step-by-step visual guide, with AI help from either a local
+model (Ollama) or a cloud provider
 (Anthropic Claude, OpenAI, or any OpenAI-compatible endpoint). Runs entirely on your own
 hardware (e.g. Unraid) via a single Docker container.
 

@@ -50,8 +50,8 @@ aiRouter.post("/step-caption", async (req: AuthedRequest, res) => {
     imageBase64: base64,
     mimeType,
     system:
-      "You are an assistant that writes clear, concise step-by-step software process documentation, " +
-      "similar to Scribe. Given a screenshot of a UI, write ONE short imperative-style step title (max 8 words) " +
+      "You are an assistant that writes clear, concise step-by-step software process documentation. " +
+      "Given a screenshot of a UI, write ONE short imperative-style step title (max 8 words) " +
       "and one sentence of instruction describing what to do in that screen. Respond as JSON: " +
       '{"title": "...", "instruction": "..."}. Do not include markdown fences.',
     prompt: `This is step ${step.position + 1} of a process guide titled "${guide.title}". Describe this step.`,
