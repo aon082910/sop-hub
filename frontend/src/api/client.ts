@@ -36,6 +36,14 @@ export const api = {
     }).then((r) => handle<T>(r));
   },
 
+  put<T>(path: string, body?: unknown): Promise<T> {
+    return fetch(`${API_BASE_URL}${path}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: body ? JSON.stringify(body) : undefined,
+    }).then((r) => handle<T>(r));
+  },
+
   get<T>(path: string): Promise<T> {
     return fetch(`${API_BASE_URL}${path}`, { headers: authHeaders() }).then((r) => handle<T>(r));
   },

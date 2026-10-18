@@ -5,6 +5,7 @@ import { pool } from "../db/pool.js";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import { assertGuideAccess } from "./guides.js";
 import { uploadDir } from "../services/storage.js";
+import { readBrand, renderGuidePdf, typstAvailable } from "../services/typstExport.js";
 
 export const exportRouter = Router();
 exportRouter.use(requireAuth);
@@ -70,6 +71,28 @@ exportRouter.get("/:id/pdf", async (req: AuthedRequest, res) => {
   const data = await loadGuideWithSteps(req.userId!, req.params.id);
   if (!data) return res.status(404).json({ error: "Guide not found" });
   const { guide, steps } = data;
+
+  // ?style=branded renders through Typst with the workspace's branding. The default stays the plain pdfkit PDF.
+  if (req.query.style === "branded") {
+    if (!(await typstAvailable())) {
+      return res.status(503).json({ error: "Branded PDF export needs Typst, which is not installed in this container." });
+    }
+    const workspace = await pool.query<{ brand: unknown }>("SELECT brand FROM workspaces WHERE id = $1", [guide.workspace_id]);
+    try {
+      const pdf = await renderGuidePdf({
+        title: guide.title,
+        description: guide.description,
+        steps,
+        brand: readBrand(workspace.rows[0]?.brand),
+      });
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${slugify(guide.title)}-branded.pdf"`);
+      return res.send(pdf);
+    } catch (err) {
+      console.error("Branded PDF export failed:", err);
+      return res.status(500).json({ error: "Branded PDF export failed. See the container log for details." });
+    }
+  }
 
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${slugify(guide.title)}.pdf"`);

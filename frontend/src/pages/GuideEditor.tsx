@@ -185,16 +185,22 @@ export default function GuideEditor() {
     setGuide(res.guide);
   }
 
-  async function exportAs(format: "pdf" | "html" | "markdown") {
+  async function exportAs(format: "pdf" | "html" | "markdown", style?: "branded") {
     const token = localStorage.getItem("sophub_token");
-    const res = await fetch(`${api.base}/export/guides/${id}/${format}`, {
+    const query = style ? `?style=${style}` : "";
+    const res = await fetch(`${api.base}/export/guides/${id}/${format}${query}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      alert(body.error ? String(body.error) : `Export failed (${res.status})`);
+      return;
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${guide?.title || "guide"}.${format === "markdown" ? "md" : format}`;
+    a.download = `${guide?.title || "guide"}${style ? "-branded" : ""}.${format === "markdown" ? "md" : format}`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -240,6 +246,9 @@ export default function GuideEditor() {
         </button>
         <button className="btn secondary" onClick={() => exportAs("pdf")}>
           Export PDF
+        </button>
+        <button className="btn secondary" onClick={() => exportAs("pdf", "branded")}>
+          Export branded PDF
         </button>
         <button className="btn secondary" onClick={() => exportAs("html")}>
           Export HTML
