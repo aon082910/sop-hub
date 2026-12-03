@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
+import { jwtSecret } from "../services/security.js";
 
 export interface AuthedRequest extends Request {
   userId?: string;
@@ -11,7 +12,7 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   if (!token) return res.status(401).json({ error: "Missing token" });
 
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET!) as { sub: string };
+    const payload = jwt.verify(token, jwtSecret()) as { sub: string };
     req.userId = payload.sub;
     next();
   } catch {
@@ -20,5 +21,5 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
 }
 
 export function signToken(userId: string): string {
-  return jwt.sign({ sub: userId }, process.env.JWT_SECRET!, { expiresIn: "30d" });
+  return jwt.sign({ sub: userId }, jwtSecret(), { expiresIn: "30d" });
 }
