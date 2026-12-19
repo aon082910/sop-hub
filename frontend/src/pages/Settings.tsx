@@ -1,4 +1,5 @@
 import { useState } from "react";
+import BrandingSettings from "../components/BrandingSettings";
 
 export default function Settings() {
   const [provider, setProvider] = useState(localStorage.getItem("sophub_ai_provider") || "");
@@ -11,7 +12,7 @@ export default function Settings() {
 
   return (
     <div>
-      <h1>AI Settings</h1>
+      <h1>Settings</h1>
       <div className="card">
         <label>AI provider for this browser</label>
         <select value={provider} onChange={(e) => save(e.target.value)}>
@@ -27,6 +28,7 @@ export default function Settings() {
           chooses which configured provider your requests use; it never sends keys through the browser.
         </p>
       </div>
+      <BrandingSettings />
     </div>
   );
 }

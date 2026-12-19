@@ -33,6 +33,9 @@ WORKDIR /app
 # Unraid's appdata-ownership convention.
 RUN apk add --no-cache postgresql16 postgresql16-contrib su-exec curl tzdata
 
+# typst + fonts: renders the branded PDF export (backend/templates/typst/guide.typ).
+RUN apk add --no-cache typst font-liberation font-dejavu fontconfig
+
 ENV NODE_ENV=production \
     PORT=8080 \
     PGDATA=/config/postgres \
@@ -44,6 +47,7 @@ ENV NODE_ENV=production \
 COPY backend/package.json ./
 RUN npm install --omit=dev
 COPY --from=backend-build /app/dist ./dist
+COPY backend/templates ./templates
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

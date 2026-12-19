@@ -21,6 +21,20 @@ export const upload = multer({
   },
 });
 
+// Workspace logo for branded PDF exports: small, and only formats the Typst template accepts.
+const LOGO_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".svg"]);
+
+export const logoUpload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (_req, file, cb) => cb(null, `logo-${nanoid()}${path.extname(file.originalname).toLowerCase()}`),
+  }),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    cb(null, LOGO_EXTENSIONS.has(path.extname(file.originalname).toLowerCase()));
+  },
+});
+
 export function uploadDir(): string {
   return UPLOAD_DIR;
 }

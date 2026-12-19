@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS workspaces (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Branding for the branded PDF export (company name, accent colour, theme, logo, cover page, contents, footer).
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS brand JSONB NOT NULL DEFAULT '{}';
+
 CREATE TABLE IF NOT EXISTS workspace_members (
   workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
