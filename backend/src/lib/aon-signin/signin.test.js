@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import argon2 from '@node-rs/argon2';
+import { _useArgon2Backend, BACKEND_BUILTIN, BACKEND_NODE_RS } from './hash.js';
 import {
   hashPassword,
   verify,
   verifyDummy,
   checkPolicy,
+  argon2Backend,
   SetupCode,
   SetupBusyError,
   normalizeCode,
@@ -193,8 +194,8 @@ test('hash: weak argon2id params need rehash, $2y$ works, broken hashes fail', a
   const tampered = strong.replace('m=19456,t=2', 'm=19456,t=1');
   // Different t gives a different key, so this must fail, not need a rehash.
   assert.deepEqual(await verify(pw, tampered), { ok: false, needsRehash: false });
-  const weak = await argon2.hash(pw, { algorithm: 2, memoryCost: 8192, timeCost: 2, parallelism: 1 });
-  assert.match(weak, /m=8192/);
+  // Made with argon2-cffi (Python), so the test needs no argon2 package of its own.
+  const weak = '$argon2id$v=19$m=8192,t=2,p=1$YRw1fJlNBeykcVEaUkMbiA$BhgdwW0KL0JeSpBfmSvRdgV5JxdWP0eKhoUDKThVAgQ';
   assert.deepEqual(await verify(pw, weak), { ok: true, needsRehash: true }, 'weak argon2id params (S-PASS-3)');
   const bc = cases.hash_verify.find((c) => c.hash.startsWith('$2b$') && c.ok).hash;
   assert.deepEqual(await verify(pw, bc.replace('$2b$', '$2y$')), { ok: true, needsRehash: true });
@@ -203,6 +204,41 @@ test('hash: weak argon2id params need rehash, $2y$ works, broken hashes fail', a
     assert.equal((await verify(pw, broken)).ok, false, broken); // needsRehash only counts when ok
   }
   assert.equal((await verify('x'.repeat(1025), strong)).ok, false, 'over-long password');
+});
+
+// Node 24.7+ has argon2 in node:crypto; older Node uses @node-rs/argon2. Run the hash vectors through every
+// backend this Node can load, so an app may use either (1.0.2).
+test('argon2 backends: both give the same results', async () => {
+  const backends = [];
+  if (typeof (/** @type {any} */ (await import('node:crypto'))).argon2 === 'function') backends.push(BACKEND_BUILTIN);
+  try {
+    await import('@node-rs/argon2');
+    backends.push(BACKEND_NODE_RS);
+  } catch {
+    // not installed: fine on Node 24.7+ only
+  }
+  assert.ok(backends.length > 0, 'no argon2 backend: Node before 24.7 needs @node-rs/argon2');
+  assert.ok(backends.includes(argon2Backend()), `default backend ${argon2Backend()} not loadable`);
+  const before = argon2Backend();
+  try {
+    for (const b of backends) {
+      _useArgon2Backend(b);
+      for (const [i, c] of cases.hash_verify.entries()) {
+        if (!c.hash.startsWith('$argon2id$')) continue;
+        const got = await verify(c.password, c.hash);
+        assert.equal(got.ok, c.ok, `${b} case ${i}`);
+        if (c.ok) assert.equal(got.needsRehash, c.needs_rehash, `${b} case ${i} needsRehash`);
+      }
+      const h = await hashPassword('a long enough password');
+      for (const other of backends) {
+        _useArgon2Backend(other);
+        assert.deepEqual(await verify('a long enough password', h), { ok: true, needsRehash: false }, `${b} hash, ${other} verify`);
+      }
+      _useArgon2Backend(b);
+    }
+  } finally {
+    _useArgon2Backend(before);
+  }
 });
 
 test('policy counts characters for the minimum and bytes for the maximum', () => {
@@ -298,7 +334,7 @@ test('proxies: parse, IPv6 CIDR, mapped addresses, header forms', () => {
   assert.deepEqual(p.client('172.18.0.2', { 'x-forwarded-for': ['192.168.1.5', '203.0.113.9'] }), { client: '203.0.113.9', local: false });
   assert.deepEqual(p.client('127.0.0.1', new Headers({ 'CF-Connecting-IP': '203.0.113.9' })), { client: '127.0.0.1', local: false });
   assert.deepEqual(p.client('172.18.0.2', { 'x-forwarded-for': 'junk, 203.0.113.9' }), { client: '203.0.113.9', local: false });
-  assert.deepEqual(p.client('172.18.0.2', { 'x-forwarded-for': '203.0.113.9, junk' }), { client: '172.18.0.2', local: true });
+  assert.deepEqual(p.client('172.18.0.2', { 'x-forwarded-for': '203.0.113.9, junk' }), { client: '172.18.0.2', local: false }, 'client unknown: not local (1.0.2)');
   assert.deepEqual(p.client('127.0.0.1', { 'x-real-ip': '' }), { client: '127.0.0.1', local: true }, 'empty header ignored');
   assert.deepEqual(p.client('169.254.1.1', {}), { client: '169.254.1.1', local: true });
   assert.deepEqual(p.client('fe80::1%eth0', {}), { client: 'fe80::1%eth0', local: true });

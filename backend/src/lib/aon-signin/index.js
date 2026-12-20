@@ -6,6 +6,7 @@ export {
   verify,
   verifyDummy,
   checkPolicy,
+  argon2Backend,
   ARGON_MEMORY,
   ARGON_TIME,
   ARGON_THREADS,

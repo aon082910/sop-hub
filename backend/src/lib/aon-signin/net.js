@@ -274,7 +274,7 @@ export class Proxies {
   }
 
   /**
-   * Returns the client address and whether the request counts as local (S-NET-3, S-NET-4).
+   * Returns the client address and whether the request counts as local (S-NET-3, S-NET-4, S-NET-6).
    * @param {string | undefined | null} remoteAddr the connection's peer (Node: req.socket.remoteAddress)
    * @param {HeadersLike} headers
    * @returns {{ client: string, local: boolean }}
@@ -291,12 +291,24 @@ export class Proxies {
     }
     // S-NET-3: right-most X-Forwarded-For entry that is not itself a trusted proxy.
     let client = peer;
+    let found = false; // the walk reached an entry that is not a trusted proxy: the real client
     const parts = getHeader(headers, 'x-forwarded-for').split(',');
     for (let i = parts.length - 1; i >= 0; i--) {
       const a = parseIP(parts[i].trim());
       if (!a) break; // broken header: stop at the last good hop
       client = ipString(a);
-      if (!this.trusted(client)) break;
+      if (!this.trusted(client)) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      // S-NET-6 (1.0.2): a trusted proxy forwarded the request, but X-Forwarded-For is missing,
+      // broken or names only trusted proxies, so the real client is unknown: never local.
+      // A trusted peer with no forwarding header at all is the proxy's own request.
+      for (const name of FORWARDING_HEADERS) {
+        if (getHeader(headers, name) !== '') return { client, local: false };
+      }
     }
     return { client, local: isPrivate(client) };
   }

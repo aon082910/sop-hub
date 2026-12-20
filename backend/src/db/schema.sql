@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS guide_chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ---- Sign-in (AoN Sign-In Spec 1.0.1) ----
+-- ---- Sign-in (AoN Sign-In Spec 1.0.2) ----
 
 -- Accounts sign in with a username or their email. The first account on a new install is
 -- AUTH_USERNAME (default aon0829) with no email and no password: it is claimed with the setup code

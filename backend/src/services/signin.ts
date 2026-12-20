@@ -1,4 +1,4 @@
-// SOP-Hub's use of the AoN Sign-In Spec 1.0.1 (vendored module in ../lib/aon-signin; the rules are in
+// SOP-Hub's use of the AoN Sign-In Spec 1.0.2 (vendored module in ../lib/aon-signin; the rules are in
 // that repo's SPEC.md). Everything about who is signed in lives here: trusted proxies, the first-login
 // setup code, the sign-in rate limit, browser sessions, extension tokens and the cross-site write check.
 // Rule IDs (S-...) point at the spec.
