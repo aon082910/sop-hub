@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sophub-"));
 process.env.UPLOAD_DIR = path.join(tmp, "uploads");
 fs.mkdirSync(process.env.UPLOAD_DIR, { recursive: true });
 
-const { jwtSecret, uploadHeaders } = await import("../src/services/security.js");
+const { uploadHeaders } = await import("../src/services/security.js");
 const { upload } = await import("../src/services/storage.js");
 await import("express-async-errors");
 const express = (await import("express")).default;
@@ -19,15 +19,6 @@ async function listen(app: any): Promise<{ base: string; close: () => void }> {
   const server: http.Server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
   return { base: `http://127.0.0.1:${(server.address() as any).port}`, close: () => server.close() };
 }
-
-test("a placeholder JWT_SECRET is replaced by a generated private one that persists", () => {
-  const dir = fs.mkdtempSync(path.join(tmp, "s-"));
-  const a = jwtSecret({ JWT_SECRET: "change-me-to-a-long-random-string" } as any, dir);
-  assert.ok(a.length >= 32 && a !== "change-me-to-a-long-random-string");
-  assert.equal(jwtSecret({} as any, dir), a, "same secret on the next start");
-  assert.equal(jwtSecret({ JWT_SECRET: "x".repeat(20) } as any, dir), "x".repeat(20), "a real value is used as given");
-  assert.notEqual(jwtSecret({ JWT_SECRET: "short" } as any, dir), "short");
-});
 
 test("only image uploads are accepted and the stored extension is not chosen by the client", async () => {
   const app = express();

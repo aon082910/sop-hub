@@ -2,8 +2,11 @@
 # the built React frontend (served statically by Express), matching the
 # rest of the AoN-Unraid-Apps collection (one container, one /config volume).
 
+# Node 22 LTS (Node 20 is end of life; the aon-signin module needs 22). Pinned to Alpine 3.23:
+# newer Alpine releases no longer ship postgresql16, and the embedded database must stay on 16.
+
 # ---- frontend build ----
-FROM node:20-alpine AS frontend-build
+FROM node:22-alpine3.23 AS frontend-build
 WORKDIR /app
 # Empty base URL = same-origin requests, since this build is served by the
 # same Express process as the API in the final image.
@@ -14,7 +17,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- backend build ----
-FROM node:20-alpine AS backend-build
+FROM node:22-alpine3.23 AS backend-build
 WORKDIR /app
 COPY backend/package.json ./
 RUN npm install
@@ -25,7 +28,7 @@ RUN cp src/db/schema.sql dist/db/schema.sql
 COPY --from=frontend-build /app/dist ./dist/public
 
 # ---- final image ----
-FROM node:20-alpine
+FROM node:22-alpine3.23
 WORKDIR /app
 
 # postgresql16: embedded database, lives under /config so it's part of the
@@ -49,7 +52,9 @@ RUN npm install --omit=dev
 COPY --from=backend-build /app/dist ./dist
 COPY backend/templates ./templates
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh \
+ && printf '#!/bin/sh\n# docker exec <container> sop-hub reset-password [username or email]\ncd /app && exec node dist/cli.js "$@"\n' > /usr/local/bin/sop-hub \
+ && chmod +x /usr/local/bin/sop-hub
 
 VOLUME /config
 EXPOSE 8080

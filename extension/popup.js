@@ -33,13 +33,16 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
   const serverUrl = serverUrlInput.value.replace(/\/$/, "");
   loginStatus.textContent = "";
   try {
-    const res = await fetch(`${serverUrl}/auth/login`, {
+    // Signs in once and gets an extension token (sh_...). It can only upload captures; it is listed
+    // in SOP-Hub under Settings > Capture extension sign-ins, where it can be revoked.
+    const res = await fetch(`${serverUrl}/auth/extension-token`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: emailInput.value, password: passwordInput.value }),
+      body: JSON.stringify({ username: emailInput.value, password: passwordInput.value, name: "Capture extension" }),
     });
-    if (!res.ok) throw new Error((await res.json()).error || "Login failed");
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Login failed");
+    passwordInput.value = "";
 
     const wsRes = await fetch(`${serverUrl}/workspaces`, { headers: { Authorization: `Bearer ${data.token}` } });
     const wsData = await wsRes.json();
@@ -56,6 +59,14 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
 });
 
 document.getElementById("logoutBtn").addEventListener("click", async () => {
+  const { sophubServerUrl, sophubToken } = await getConfig();
+  // Revoke the token on the server too; forget it here even if the server cannot be reached.
+  if (sophubServerUrl && sophubToken) {
+    await fetch(`${sophubServerUrl}/auth/extension-token`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${sophubToken}` },
+    }).catch(() => undefined);
+  }
   await chrome.storage.local.remove(["sophubToken", "sophubWorkspaceId"]);
   await refreshUI();
 });
@@ -93,6 +104,11 @@ document.getElementById("uploadBtn").addEventListener("click", async () => {
         steps: sophubSteps,
       }),
     });
+    if (res.status === 401) {
+      await chrome.storage.local.remove(["sophubToken", "sophubWorkspaceId"]);
+      await refreshUI();
+      throw new Error("Signed out (the sign-in was revoked). Log in again; your captured steps are kept.");
+    }
     if (!res.ok) throw new Error((await res.json()).error || "Upload failed");
     const data = await res.json();
     await chrome.storage.local.set({ sophubSteps: [] });

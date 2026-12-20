@@ -10,10 +10,10 @@ export default function Layout({ children }: { children: ReactNode }) {
         <h1>SOP-Hub</h1>
         <nav>
           <Link to="/">Guides</Link>
-          <Link to="/settings">AI Settings</Link>
+          <Link to="/settings">Settings</Link>
         </nav>
         <div style={{ marginTop: 40, fontSize: 13, color: "var(--muted)" }}>
-          <div>{user?.name}</div>
+          <div>{user?.name ?? user?.username}</div>
           <button className="btn secondary" style={{ marginTop: 8 }} onClick={logout}>
             Log out
           </button>

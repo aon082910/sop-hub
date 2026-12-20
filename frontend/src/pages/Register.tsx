@@ -30,7 +30,7 @@ export default function Register() {
         <label>Email</label>
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
         <label>Password</label>
-        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" minLength={8} required />
+        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" minLength={12} autoComplete="new-password" required />
         {error && <p style={{ color: "#e35d5d" }}>{error}</p>}
         <button className="btn" type="submit">
           Create account
