@@ -9,7 +9,8 @@ import Settings from "./pages/Settings";
 import Layout from "./components/Layout";
 
 export default function App() {
-  const { user } = useAuth();
+  const { ready, user } = useAuth();
+  if (!ready) return null;
 
   return (
     <Routes>

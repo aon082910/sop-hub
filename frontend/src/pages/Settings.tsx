@@ -1,5 +1,6 @@
 import { useState } from "react";
 import BrandingSettings from "../components/BrandingSettings";
+import AccountSettings from "../components/AccountSettings";
 
 export default function Settings() {
   const [provider, setProvider] = useState(localStorage.getItem("sophub_ai_provider") || "");
@@ -29,6 +30,7 @@ export default function Settings() {
         </p>
       </div>
       <BrandingSettings />
+      <AccountSettings />
     </div>
   );
 }

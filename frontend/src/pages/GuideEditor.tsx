@@ -186,10 +186,10 @@ export default function GuideEditor() {
   }
 
   async function exportAs(format: "pdf" | "html" | "markdown", style?: "branded") {
-    const token = localStorage.getItem("sophub_token");
     const query = style ? `?style=${style}` : "";
     const res = await fetch(`${api.base}/export/guides/${id}/${format}${query}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
+      headers: api.headers,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
