@@ -1,0 +1,21 @@
+{
+  "name": "aon-signin",
+  "version": "1.0.1",
+  "description": "Node reference module of the AoN Sign-In Spec (SPEC.md in the repo root).",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "bcryptjs": "^3.0.3"
+  }
+}
