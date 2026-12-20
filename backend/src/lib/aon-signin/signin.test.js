@@ -27,7 +27,30 @@ import {
   sessionCookie,
   Limiter,
   limitKey,
+  newTOTPSecret,
+  totpCode,
+  totpStep,
+  totpVerify,
+  totpURI,
+  newBackupCodes,
+  hashBackupCode,
+  useBackupCode,
+  SecondStep,
+  StepEndedError,
+  StepBusyError,
+  PendingFullError,
+  OIDC,
+  OIDCError,
+  checkIDToken,
+  idTokenFrom,
+  ssoNeedsSecondStep,
+  checkEndpoint,
+  checkDiscovery,
+  subjectKey,
+  pkceChallenge,
+  isMachine,
 } from './index.js';
+import { _hotp } from './totp.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -37,7 +60,12 @@ function load() {
   const file = existsSync(vendored) ? vendored : join(here, '..', 'conformance', 'cases.json');
   const c = JSON.parse(readFileSync(file, 'utf8'));
   // A missing section must fail, never pass with zero cases.
-  for (const section of ['hash_verify', 'password_policy', 'setup_code_normalize', 'client', 'origin', 'write', 'setup']) {
+  for (const section of ['hash_verify', 'password_policy', 'setup_code_normalize', 'client', 'origin', 'write', 'setup',
+    // 2.0
+    'totp_rfc6238', 'totp_verify', 'totp_uri', 'backup_code', 'second_step', 'pkce', 'oidc_flow', 'id_token',
+    'oidc_endpoint', 'oidc_discovery', 'subject_key', 'hash_verify_bounded', 'machine',
+    // 2.0.1
+    'id_token_from', 'sso_second_step', 'oidc_link']) {
     if (!Array.isArray(c[section]) || c[section].length === 0) throw new Error(`cases.json is missing ${section}`);
   }
   return c;
@@ -114,8 +142,9 @@ test('conformance: write', () => {
     /** @type {Record<string, string>} */
     const headers = { host: c.host };
     for (const [key, name] of Object.entries(names)) if (c[key]) headers[name] = c[key];
+    for (const [k, v] of Object.entries(c.extra ?? {})) headers[k.toLowerCase()] = v;
     for (const h of [headers, new Headers(headers)]) {
-      const got = proxies.checkWrite({ method: c.method, host: c.host, remoteAddr, headers: h }, c.allowed);
+      const got = proxies.checkWrite({ method: c.method, host: c.host, remoteAddr, headers: h }, c.allowed, { scriptHeaders: c.extra_headers ?? [] });
       assert.equal(got, c.ok, `${c.name} (${c.rule})`);
     }
   }
@@ -370,4 +399,271 @@ test('limiter', () => {
   const d = new Limiter();
   assert.equal(d.max, 10);
   assert.equal(d.windowMs, 15 * 60 * 1000);
+});
+
+// ---- 2.0: second step (TOTP), single sign-on (OIDC), bounded verify, isMachine ----------------------
+
+test('conformance: totp_rfc6238', () => {
+  for (const c of cases.totp_rfc6238) {
+    assert.equal(_hotp(Buffer.from(c.key_ascii), Math.floor(c.time / 30), c.digits, c.alg.toLowerCase()), c.code, `${c.alg} at ${c.time}`);
+  }
+});
+
+test('conformance: totp_verify', () => {
+  for (const c of cases.totp_verify) {
+    assert.equal(totpVerify(c.secret, c.code, c.last_step, c.now), c.ok ? c.step : null, c.name);
+  }
+});
+
+test('conformance: totp_uri', () => {
+  for (const c of cases.totp_uri) assert.equal(totpURI(c.issuer, c.account, c.secret), c.uri);
+});
+
+test('conformance: backup_code', () => {
+  for (const c of cases.backup_code) {
+    if (c.hash) {
+      assert.equal(hashBackupCode(c.input), c.hash, c.name);
+      continue;
+    }
+    const before = [...c.hashes];
+    assert.deepEqual(useBackupCode(c.input, c.hashes), { ok: c.ok, rest: c.left }, c.name);
+    assert.deepEqual(c.hashes, before, `${c.name}: input changed`);
+  }
+});
+
+test('conformance: second_step', async () => {
+  for (const c of cases.second_step) {
+    let clock = 1800000000;
+    const s = new SecondStep({ now: () => clock });
+    /** @type {string[]} */
+    const tokens = [];
+    for (const [i, st] of c.steps.entries()) {
+      const tok = st.token === 'last' ? tokens.at(-1) : st.token === 'first' ? tokens[0] : 'unknown';
+      if (st.op === 'begin') tokens.push(s.begin(st.user));
+      else if (st.op === 'advance') clock += st.seconds;
+      else if (st.op === 'peek') assert.equal(s.peek(/** @type {string} */ (tokens.at(-1))) ?? '', st.user, `${c.name} step ${i}`);
+      else if (st.op === 'check') {
+        let got;
+        let user = '';
+        try {
+          const r = await s.check(/** @type {string} */ (tok), async () => {
+            if (st.fn === 'error') throw new Error('check failed');
+            return st.fn === 'ok';
+          });
+          user = r.user;
+          got = r.ok ? 'ok' : 'wrong';
+        } catch (e) {
+          got = e instanceof StepEndedError ? 'ended' : /** @type {Error} */ (e).message === 'check failed' ? 'error' : String(e);
+        }
+        assert.equal(got, st.want, `${c.name} step ${i}`);
+        if (st.user) assert.equal(user, st.user, `${c.name} step ${i}: user`);
+      } else throw new Error(`unknown op ${st.op}`);
+    }
+  }
+});
+
+test('conformance: pkce', () => {
+  for (const c of cases.pkce) assert.equal(pkceChallenge(c.verifier), c.challenge);
+});
+
+/** @param {() => unknown} fn */
+function kind(fn) {
+  try {
+    return { value: fn(), kind: 'ok' };
+  } catch (e) {
+    if (e instanceof OIDCError) return { value: undefined, kind: e.kind };
+    throw e;
+  }
+}
+
+test('conformance: oidc_flow', () => {
+  for (const c of cases.oidc_flow) {
+    const cfg = c.config;
+    let clock = 1800000000;
+    const o = new OIDC({ issuer: cfg.issuer, clientId: cfg.client_id, redirectUrl: cfg.redirect_url,
+      authorizationEndpoint: cfg.authorization_endpoint, scopes: cfg.scopes, now: () => clock });
+    /** @type {any[]} */
+    const starts = [];
+    /** @type {string[]} */
+    const states = [];
+    /** @type {string[]} */
+    const challenges = [];
+    for (const [i, st] of c.steps.entries()) {
+      if (st.op === 'advance') clock += st.seconds;
+      else if (st.op === 'start') {
+        const r = kind(() => o.start());
+        assert.equal(r.kind, st.want, `${c.name} step ${i}`);
+        if (!r.value) continue;
+        const s = /** @type {any} */ (r.value);
+        if (st.url_prefix) assert.ok(s.url.startsWith(st.url_prefix), s.url);
+        const q = new URL(s.url).searchParams;
+        for (const [k, v] of Object.entries(st.params ?? {})) assert.equal(q.get(k), v, `${c.name}: ${k}`);
+        assert.ok(q.get('state').length >= 22 && q.get('nonce').length >= 22 && q.get('code_challenge') && s.binding.length >= 43);
+        starts.push(s);
+        states.push(/** @type {string} */ (q.get('state')));
+        challenges.push(/** @type {string} */ (q.get('code_challenge')));
+      } else if (st.op === 'callback') {
+        /** @param {string} which @param {string[]} list */
+        const pick = (which, list) => (which === 'last' ? list.at(-1) : which === 'first' ? list[0] : which === 'none' ? '' : newToken());
+        /** @type {Record<string, string>} */
+        const q = {};
+        const state = pick(st.state, states);
+        if (state) q.state = state;
+        if (st.code) q.code = st.code;
+        if (st.error) q.error = st.error;
+        {
+          // A callback uses up its state, so each step tries one query form: objects and URLSearchParams alternate.
+          const query = i % 2 ? new URLSearchParams(q) : q;
+          const r = kind(() => o.callback(query, /** @type {string} */ (pick(st.binding, starts.map((x) => x.binding)))));
+          assert.equal(r.kind, st.want, `${c.name} step ${i}`);
+          if (!r.value) continue;
+          const cb = /** @type {any} */ (r.value);
+          assert.equal(pkceChallenge(cb.verifier), challenges[st.state === 'first' ? 0 : challenges.length - 1]);
+          assert.ok(cb.code === st.code && cb.redirectUrl === cfg.redirect_url && cb.nonce);
+          assert.deepEqual(Object.fromEntries(o.tokenForm(cb)), { grant_type: 'authorization_code', code: st.code,
+            redirect_uri: cfg.redirect_url, client_id: cfg.client_id, code_verifier: cb.verifier });
+        }
+      } else throw new Error(`unknown op ${st.op}`);
+    }
+  }
+});
+
+/** @param {unknown} v */
+const jwtPart = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+
+test('conformance: id_token', () => {
+  for (const c of cases.id_token) {
+    const tok = c.claims ? `${jwtPart(c.header ?? { alg: 'RS256', kid: 'main', typ: 'JWT' })}.${jwtPart(c.claims)}.c2ln` : c.token;
+    const r = kind(() => checkIDToken(tok, c.issuer, c.client_id, c.nonce, c.now));
+    if (c.ok) {
+      assert.equal(r.kind, 'ok', c.name);
+      assert.equal(/** @type {any} */ (r.value).subject, c.sub, c.name);
+    } else assert.equal(r.kind, c.error, c.name);
+  }
+});
+
+test('conformance: oidc_endpoint, oidc_discovery, subject_key', () => {
+  for (const c of cases.oidc_endpoint) assert.equal(kind(() => checkEndpoint(c.url)).kind === 'ok', c.ok, c.url);
+  for (const c of cases.oidc_discovery) assert.equal(kind(() => checkDiscovery(c.issuer, c.doc)).kind === 'ok', c.ok, c.name);
+  for (const c of cases.subject_key) assert.equal(subjectKey(c.issuer, c.sub), c.key);
+});
+
+test('conformance: hash_verify_bounded', async () => {
+  for (const c of cases.hash_verify_bounded) {
+    const { ok } = await verify(c.password, c.hash, { maxCost: c.max });
+    assert.equal(ok, c.ok, c.name);
+  }
+});
+
+test('conformance: machine', () => {
+  for (const c of cases.machine) {
+    for (const remote of c.peer === 'not-an-ip' ? [c.peer] : [c.peer, `${c.peer.includes(':') ? `[${c.peer}]` : c.peer}:12345`]) {
+      for (const h of [lower(c.headers), new Headers(c.headers)]) assert.equal(isMachine(remote, h), c.machine, `${c.name} (${remote})`);
+    }
+  }
+});
+
+test('totp round trip', () => {
+  const s = newTOTPSecret();
+  assert.equal(s.length, 32);
+  assert.notEqual(s, newTOTPSecret());
+  const now = 1800000000;
+  const step = totpVerify(s, totpCode(s, now), 0, now);
+  assert.equal(step, totpStep(now));
+  assert.equal(totpVerify(s, totpCode(s, now), /** @type {number} */ (step), now), null);
+});
+
+test('backup codes', () => {
+  const { codes, hashes } = newBackupCodes();
+  assert.equal(codes.length, 10);
+  assert.equal(new Set(codes).size, 10);
+  codes.forEach((c, i) => assert.ok(c.length === 19 && hashBackupCode(c) === hashes[i]));
+  const { ok, rest } = useBackupCode(codes[3].toLowerCase(), hashes);
+  assert.ok(ok && rest.length === 9 && hashes.length === 10);
+  assert.equal(useBackupCode(codes[3], rest).ok, false);
+});
+
+test('second step: busy while check awaits, cap', async () => {
+  const s = new SecondStep({ max: 2 });
+  const tok = s.begin('aon0829');
+  /** @type {() => void} */
+  let release = () => {};
+  const first = s.check(tok, () => new Promise((r) => { release = () => r(false); }));
+  await assert.rejects(s.check(tok, () => true), StepBusyError);
+  release();
+  assert.deepEqual(await first, { user: 'aon0829', ok: false });
+  assert.deepEqual(await s.check(tok, () => true), { user: 'aon0829', ok: true });
+  s.begin('a');
+  s.begin('b');
+  assert.throws(() => s.begin('c'), PendingFullError);
+});
+
+test('oidc: pending cap and checkIDToken method', () => {
+  const o = new OIDC({ issuer: 'https://idp.example/', clientId: 'c', redirectUrl: 'https://app.example/cb',
+    authorizationEndpoint: 'https://idp.example/auth', max: 2, now: () => 1000 });
+  o.start();
+  o.start();
+  assert.equal(kind(() => o.start()).kind, 'full');
+  const tok = `${jwtPart({ alg: 'RS256' })}.${jwtPart({ iss: 'https://idp.example', aud: 'c', sub: 's1', exp: 2000, iat: 990, nonce: 'n1' })}.x`;
+  assert.equal(o.checkIDToken(tok, { code: 'c', verifier: 'v', nonce: 'n1', redirectUrl: 'x' }).key, 'https://idp.example|s1');
+});
+
+// 2.0.1 sections: id_token_from and oidc_link.
+
+/** @param {() => any} fn */
+function kind201(fn) {
+  try {
+    return [fn(), 'ok'];
+  } catch (e) {
+    if (e instanceof OIDCError) return [null, e.kind];
+    throw e;
+  }
+}
+
+test('conformance: id_token_from', () => {
+  for (const c of cases.id_token_from) {
+    const [got, kind] = kind201(() => idTokenFrom(c.answer));
+    if (c.ok) assert.deepEqual([got, kind], [c.id_token, 'ok'], c.name);
+    else assert.deepEqual([got, kind], [null, 'id_token'], c.name);
+  }
+});
+
+test('conformance: sso_second_step', () => {
+  for (const c of cases.sso_second_step) {
+    assert.equal(ssoNeedsSecondStep(c.admin, c.provider_two_factor), c.second_step, c.name);
+  }
+});
+
+test('conformance: oidc_link', () => {
+  for (const c of cases.oidc_link) {
+    const cfg = c.config;
+    let clock = 1800000000;
+    const o = new OIDC({ issuer: cfg.issuer, clientId: cfg.client_id, redirectUrl: cfg.redirect_url,
+      authorizationEndpoint: cfg.authorization_endpoint, now: () => clock });
+    /** @type {string[]} */
+    const states = [];
+    /** @type {string[]} */
+    const bindings = [];
+    /** @param {string} which @param {string[]} list */
+    const pick = (which, list) => ({ last: list.at(-1) ?? '', first: list[0] ?? '', none: '' })[which] ?? newToken();
+    for (const [i, st] of c.steps.entries()) {
+      if (st.op === 'advance') {
+        clock += st.seconds;
+      } else if (st.op === 'start' || st.op === 'start_link') {
+        const [s, got] = kind201(() => (st.op === 'start' ? o.start() : o.startLink(st.account)));
+        assert.equal(got, st.want, `${c.name} step ${i}`);
+        if (!s) continue;
+        const q = new URL(s.url).searchParams;
+        assert.ok(q.get('code_challenge_method') === 'S256' && q.get('nonce'), `${c.name}: full start`);
+        states.push(/** @type {string} */ (q.get('state')));
+        bindings.push(s.binding);
+      } else if (st.op === 'callback') {
+        const [cb, got] = kind201(() => o.callback({ state: pick(st.state, states), code: st.code }, pick(st.binding, bindings)));
+        assert.equal(got, st.want, `${c.name} step ${i}`);
+        if (cb && 'link' in st) assert.equal(cb.link, st.link, `${c.name} step ${i}: link`);
+      } else {
+        assert.fail(`unknown op ${st.op}`);
+      }
+    }
+  }
 });
