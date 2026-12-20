@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../auth";
+import AccountSecurity, { type Security } from "./AccountSecurity";
 
 interface Token {
   id: string;
@@ -20,6 +21,12 @@ export default function AccountSettings() {
   const [pwMsg, setPwMsg] = useState("");
   const [tokens, setTokens] = useState<Token[]>([]);
   const [registration, setRegistration] = useState<boolean | null>(null);
+  const [ssoCreate, setSsoCreate] = useState(false);
+  const [security, setSecurity] = useState<Security | null>(null);
+
+  async function loadSecurity() {
+    setSecurity((await api.get<{ security: Security }>("/auth/me")).security);
+  }
   const [error, setError] = useState("");
 
   async function loadTokens() {
@@ -28,10 +35,14 @@ export default function AccountSettings() {
 
   useEffect(() => {
     loadTokens().catch((e) => setError(e.message));
+    loadSecurity().catch((e) => setError(e.message));
     if (user?.role === "admin") {
       api
-        .get<{ registration_enabled: boolean }>("/auth/settings")
-        .then((s) => setRegistration(s.registration_enabled))
+        .get<{ registration_enabled: boolean; sso_create_accounts: boolean }>("/auth/settings")
+        .then((s) => {
+          setRegistration(s.registration_enabled);
+          setSsoCreate(s.sso_create_accounts);
+        })
         .catch((e) => setError(e.message));
     }
   }, [user?.role]);
@@ -61,6 +72,11 @@ export default function AccountSettings() {
     setRegistration(r.registration_enabled);
   }
 
+  async function toggleSsoCreate(on: boolean) {
+    const r = await api.put<{ sso_create_accounts: boolean }>("/auth/settings", { sso_create_accounts: on });
+    setSsoCreate(r.sso_create_accounts);
+  }
+
   return (
     <>
       <div className="card">
@@ -69,6 +85,9 @@ export default function AccountSettings() {
           Signed in as <strong>{user?.username ?? user?.email}</strong>
           {user?.role === "admin" ? " (admin)" : ""}.
         </p>
+        {security?.source === "sso" ? (
+          <p style={{ fontSize: 13 }}>This account signs in with single sign-on and has no password here.</p>
+        ) : (
         <form onSubmit={changePassword}>
           <label>Current password</label>
           <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
@@ -81,7 +100,10 @@ export default function AccountSettings() {
             Change password
           </button>
         </form>
+        )}
       </div>
+
+      {security && <AccountSecurity security={security} reload={() => loadSecurity().catch((e) => setError(e.message))} />}
 
       <div className="card">
         <h2 style={{ fontSize: 16, marginTop: 0 }}>Capture extension sign-ins</h2>
@@ -117,6 +139,17 @@ export default function AccountSettings() {
             />
             Let anyone who can reach this server create an account (each gets its own workspace)
           </label>
+          {security?.sso_enabled && (
+            <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+              <input
+                type="checkbox"
+                style={{ width: "auto", margin: 0 }}
+                checked={ssoCreate}
+                onChange={(e) => toggleSsoCreate(e.target.checked).catch((err) => setError(err.message))}
+              />
+              Make a member account (with its own workspace) at a person's first single sign-on
+            </label>
+          )}
         </div>
       )}
       {error && <p style={{ color: "#e35d5d" }}>{error}</p>}

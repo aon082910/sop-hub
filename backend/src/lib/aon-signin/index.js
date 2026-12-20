@@ -14,6 +14,34 @@ export {
   MAX_PASSWORD_LEN,
 } from './hash.js';
 export { SetupCode, SetupBusyError, normalizeCode, displayCode, CROCKFORD, MAX_SETUP_TRIES } from './setup.js';
-export { Proxies, FORWARDING_HEADERS, getHeader, peerIP, isPrivate, fromNode } from './net.js';
+export { Proxies, FORWARDING_HEADERS, MACHINE_HEADERS, getHeader, peerIP, isPrivate, isMachine, machineOf, fromNode } from './net.js';
 export { newToken, hashToken, sessionCookie, SESSION_MAX_AGE } from './session.js';
 export { Limiter, limitKey } from './limit.js';
+// 2.0: second step (TOTP, backup codes) and single sign-on (OpenID Connect).
+export {
+  newTOTPSecret,
+  totpCode,
+  totpStep,
+  totpVerify,
+  totpURI,
+  newBackupCodes,
+  hashBackupCode,
+  useBackupCode,
+  TOTP_DIGITS,
+  TOTP_PERIOD,
+  BACKUP_CODE_COUNT,
+} from './totp.js';
+export { SecondStep, StepEndedError, StepBusyError, PendingFullError, SECOND_STEP_TTL, MAX_SECOND_STEP_TRIES } from './step.js';
+export {
+  OIDC,
+  OIDCError,
+  checkIDToken,
+  idTokenFrom,
+  ssoNeedsSecondStep,
+  checkEndpoint,
+  checkDiscovery,
+  subjectKey,
+  pkceChallenge,
+  OIDC_STATE_TTL,
+  SSO_LIMIT_NAME,
+} from './oidc.js';

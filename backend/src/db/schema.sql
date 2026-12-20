@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS guide_chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ---- Sign-in (AoN Sign-In Spec 1.0.2) ----
+-- ---- Sign-in (AoN Sign-In Spec 2.0.1) ----
 
 -- Accounts sign in with a username or their email. The first account on a new install is
 -- AUTH_USERNAME (default aon0829) with no email and no password: it is claimed with the setup code
@@ -114,3 +114,23 @@ CREATE TABLE IF NOT EXISTS app_settings (
   key   TEXT PRIMARY KEY,
   value JSONB NOT NULL
 );
+
+-- ---- Second step and single sign-on (AoN Sign-In Spec 2.0.1, sections 11 and 12) ----
+
+-- Second step with an authenticator app (S-2FA-*): on when totp_secret is set. The secret is sealed with
+-- AES-256-GCM under a key kept in its own file (SOPHUB_KEY_FILE, default /config/totp.key), never in this
+-- database. totp_last_step is the step of the last accepted code (no replay). backup_codes is a JSON list
+-- of SHA-256 hashes of the unused backup codes.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes TEXT;
+
+-- Single sign-on (S-OIDC-*): oidc_key is "<issuer>|<sub>", bound once. source is 'local' (password) or
+-- 'sso' (made at its first single sign-on, password_hash '!sso': no password verifies against it).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS oidc_key TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'local';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_key ON users (oidc_key) WHERE oidc_key IS NOT NULL;
+
+-- How a session was made: 'password' or 'sso'. Binding single sign-on by hand needs a password session.
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'password';

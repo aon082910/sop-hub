@@ -5,6 +5,8 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { authRouter } from "./routes/auth.js";
+import { twoStepRouter } from "./routes/twoStep.js";
+import { ssoRouter } from "./routes/sso.js";
 import { workspacesRouter } from "./routes/workspaces.js";
 import { foldersRouter } from "./routes/folders.js";
 import { guidesRouter, publicGuidesRouter } from "./routes/guides.js";
@@ -14,9 +16,13 @@ import { exportRouter } from "./routes/export.js";
 import { captureRouter } from "./routes/capture.js";
 import { uploadDir } from "./services/storage.js";
 import { uploadHeaders } from "./services/security.js";
-import { bootstrapAccounts, ensureSetupCode, writeGuard } from "./services/signin.js";
+import { bootstrapAccounts, ensureSetupCode, writeGuard, referrerPolicy } from "./services/signin.js";
+import { loadKey } from "./services/secondStep.js";
+import { warmUp } from "./services/sso.js";
 
 const app = express();
+// S-CSRF-6: every page that posts sends Referrer-Policy: same-origin (never no-referrer).
+app.use(referrerPolicy);
 app.use(cors());
 // Writes made with the session cookie must come from SOP-Hub's own pages (AoN Sign-In S-CSRF-*).
 app.use(writeGuard);
@@ -30,6 +36,8 @@ app.get("/health", async (_req, res) => {
   res.json({ ok: true });
 });
 
+app.use("/auth/2fa", twoStepRouter);
+app.use("/auth/oidc", ssoRouter);
 app.use("/auth", authRouter);
 app.use("/workspaces", workspacesRouter);
 app.use("/folders", foldersRouter);
@@ -66,6 +74,8 @@ const port = Number(process.env.PORT) || 4000;
 try {
   await bootstrapAccounts();
   await ensureSetupCode();
+  loadKey(); // the key file for authenticator secrets (S-2FA-2), made at the first start
+  await warmUp();
 } catch (err) {
   console.error("SOP-Hub: could not prepare the sign-in accounts:", err);
   process.exit(1);

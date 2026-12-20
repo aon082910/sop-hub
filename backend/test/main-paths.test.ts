@@ -42,7 +42,7 @@ test("API needs a session or a valid token", { skip }, async () => {
 
 test("a new install has the first account only, claimed with the setup code; then the admin opens registration", { skip }, async () => {
   const status = await req("GET", "/auth/status");
-  assert.deepEqual(status.json, { first_run: true, setup_pending: true, setup_local: true, registration_enabled: false });
+  assert.deepEqual(status.json, { first_run: true, setup_pending: true, setup_local: true, registration_enabled: false, sso_enabled: false });
   assert.equal(
     (await req("POST", "/auth/register", { body: { email: "early@example.com", password: "early-password", name: "E" } })).status,
     403,

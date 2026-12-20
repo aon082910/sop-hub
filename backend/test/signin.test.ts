@@ -1,4 +1,4 @@
-// SOP-Hub's sign-in against the AoN Sign-In Spec 1.0.2, end to end on a real PostgreSQL: first-login
+// SOP-Hub's sign-in against the AoN Sign-In Spec 2.0.1, end to end on a real PostgreSQL: first-login
 // setup code, cloudflared traffic not local, cookie flags, cross-site writes, extension tokens,
 // password change, rate limit, reset-password and the upgrade from a 1.0.x database.
 // The module's own conformance cases run from src/lib/aon-signin/signin.test.js.
@@ -210,6 +210,12 @@ test("fresh install: setup code, tunnel traffic, cookies, cross-site writes, tok
     assert.equal((await anon.req("POST", "/auth/register", { body: { email: "x@example.com", password: PASSWORD, name: "X" } })).status, 403);
     const member = new Client(server.base);
     assert.equal((await member.req("PUT", "/auth/settings", { body: { registration_enabled: true } })).status, 401);
+  });
+
+  await t.test("single sign-on is off by default: its routes answer 404 (2.0.1 section 11)", async () => {
+    assert.equal((await anon.req("GET", "/auth/status")).json.sso_enabled, false);
+    assert.equal((await anon.req("GET", "/auth/oidc/start", { manual: true })).status, 404);
+    assert.equal((await anon.req("GET", "/auth/oidc/callback?code=x&state=y", { manual: true })).status, 404);
   });
 });
 

@@ -3,6 +3,7 @@ const recordView = document.getElementById("recordView");
 const serverUrlInput = document.getElementById("serverUrl");
 const emailInput = document.getElementById("email");
 const passwordInput = document.getElementById("password");
+const codeInput = document.getElementById("code");
 const loginStatus = document.getElementById("loginStatus");
 const guideTitleInput = document.getElementById("guideTitle");
 const toggleBtn = document.getElementById("toggleBtn");
@@ -38,11 +39,18 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
     const res = await fetch(`${serverUrl}/auth/extension-token`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: emailInput.value, password: passwordInput.value, name: "Capture extension" }),
+      // An account with the second step on sends the code from its authenticator app (or a backup code) too.
+      body: JSON.stringify({
+        username: emailInput.value,
+        password: passwordInput.value,
+        code: codeInput.value.trim() || undefined,
+        name: "Capture extension",
+      }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Login failed");
     passwordInput.value = "";
+    codeInput.value = "";
 
     const wsRes = await fetch(`${serverUrl}/workspaces`, { headers: { Authorization: `Bearer ${data.token}` } });
     const wsData = await wsRes.json();
