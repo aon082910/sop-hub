@@ -1,4 +1,4 @@
-// SOP-Hub's sign-in against the AoN Sign-In Spec 1.0.1, end to end on a real PostgreSQL: first-login
+// SOP-Hub's sign-in against the AoN Sign-In Spec 1.0.2, end to end on a real PostgreSQL: first-login
 // setup code, cloudflared traffic not local, cookie flags, cross-site writes, extension tokens,
 // password change, rate limit, reset-password and the upgrade from a 1.0.x database.
 // The module's own conformance cases run from src/lib/aon-signin/signin.test.js.

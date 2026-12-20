@@ -1,4 +1,4 @@
-// Sign-in routes (AoN Sign-In Spec 1.0.1). The rules and shared state live in ../services/signin.ts.
+// Sign-in routes (AoN Sign-In Spec 1.0.2). The rules and shared state live in ../services/signin.ts.
 import { Router, type NextFunction, type Response } from "express";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
