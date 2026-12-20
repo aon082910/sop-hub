@@ -78,3 +78,39 @@ CREATE TABLE IF NOT EXISTS guide_chat_messages (
   content    TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ---- Sign-in (AoN Sign-In Spec 1.0.1) ----
+
+-- Accounts sign in with a username or their email. The first account on a new install is
+-- AUTH_USERNAME (default aon0829) with no email and no password: it is claimed with the setup code
+-- from the log. An empty password_hash means "no password yet" (claim with a setup code).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT;
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (lower(username));
+
+-- Browser sessions (S-SESS-*): only the SHA-256 of the cookie token is stored.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- Browser-extension tokens (S-TOK-1): "sh_" + 32 random bytes, stored as SHA-256, limited to the
+-- capture routes, listed in Settings with last-used time and revocable.
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  token_hash   TEXT UNIQUE NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
+
+-- Server settings an admin can change (registration_enabled, S-ACCT-4).
+CREATE TABLE IF NOT EXISTS app_settings (
+  key   TEXT PRIMARY KEY,
+  value JSONB NOT NULL
+);

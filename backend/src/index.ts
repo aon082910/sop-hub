@@ -14,13 +14,21 @@ import { exportRouter } from "./routes/export.js";
 import { captureRouter } from "./routes/capture.js";
 import { uploadDir } from "./services/storage.js";
 import { uploadHeaders } from "./services/security.js";
+import { bootstrapAccounts, ensureSetupCode, writeGuard } from "./services/signin.js";
 
 const app = express();
 app.use(cors());
+// Writes made with the session cookie must come from SOP-Hub's own pages (AoN Sign-In S-CSRF-*).
+app.use(writeGuard);
 app.use(express.json({ limit: "20mb" }));
 app.use("/uploads", uploadHeaders, express.static(uploadDir()));
 
-app.get("/health", (_req, res) => res.json({ ok: true }));
+// The Docker health check (every 30 s) also notices a password cleared by reset-password and logs a new
+// setup code (S-SETUP-7).
+app.get("/health", async (_req, res) => {
+  await ensureSetupCode().catch((err) => console.error("SOP-Hub: setup code check failed:", err));
+  res.json({ ok: true });
+});
 
 app.use("/auth", authRouter);
 app.use("/workspaces", workspacesRouter);
@@ -55,4 +63,11 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 process.on("unhandledRejection", (reason) => console.error("unhandled rejection:", reason));
 
 const port = Number(process.env.PORT) || 4000;
+try {
+  await bootstrapAccounts();
+  await ensureSetupCode();
+} catch (err) {
+  console.error("SOP-Hub: could not prepare the sign-in accounts:", err);
+  process.exit(1);
+}
 app.listen(port, () => console.log(`SOP-Hub backend listening on :${port}`));
