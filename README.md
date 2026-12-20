@@ -21,6 +21,8 @@ docker run -d --name sop-hub -p 8080:8080 \
 
 Compose users: copy `.env.example` to `.env` and run `docker compose up -d --build`. On Unraid, the template is in [AoN-Unraid-Apps](https://github.com/aon082910/AoN-Unraid-Apps).
 
+The image runs on amd64 (Unraid, most PCs) and, since 1.1.1, on arm64 (Raspberry Pi 4 or 5 with a 64-bit OS). On a Pi, use the same `docker run` with a local folder for `/config`, for example `-v ~/sop-hub:/config`. Docker picks the right image by itself. On Windows, run it in Docker Desktop.
+
 | Setting | Default | What it's for |
 |---|---|---|
 | Port | `8080` | Web UI |
