@@ -18,7 +18,9 @@ interface AuthState {
   ready: boolean;
   user: User | null;
   workspace: Workspace | null;
-  login: (username: string, password: string) => Promise<void>;
+  /** "second_step" when the account has one: then call loginCode with the code. */
+  login: (username: string, password: string) => Promise<"done" | "second_step">;
+  loginCode: (code: string) => Promise<void>;
   claim: (username: string, code: string, password: string, repeat: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -50,8 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setReady(true));
   }, []);
 
-  async function login(username: string, password: string) {
-    const res = await api.post<{ user: User }>("/auth/login", { username, password });
+  async function login(username: string, password: string): Promise<"done" | "second_step"> {
+    const res = await api.post<{ user?: User; second_step?: boolean }>("/auth/login", { username, password });
+    if (res.second_step || !res.user) return "second_step";
+    setUser(res.user);
+    await loadWorkspace();
+    return "done";
+  }
+
+  async function loginCode(code: string) {
+    const res = await api.post<{ user: User }>("/auth/login/code", { code });
     setUser(res.user);
     await loadWorkspace();
   }
@@ -75,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ ready, user, workspace, login, claim, register, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ ready, user, workspace, login, loginCode, claim, register, logout }}>{children}</AuthContext.Provider>
   );
 }
 

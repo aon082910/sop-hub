@@ -132,35 +132,45 @@ export interface Reply {
   json: any;
   text: string;
   headers: Headers;
+  /** The Location header of a redirect (with `manual`). */
+  location: string;
 }
 
 /**
- * A browser-like client: keeps the session cookie and, like SOP-Hub's own frontend, sends
- * X-AoN-Request: 1 (S-CSRF-2) unless `raw` is set.
+ * A browser-like client: keeps the session cookie (in `cookie`) and the other cookies SOP-Hub sets (the
+ * second-step and single sign-on cookies, in `jar`) and, like SOP-Hub's own frontend, sends
+ * X-AoN-Request: 1 (S-CSRF-2) unless `raw` is set. `manual` does not follow a redirect.
  */
 export class Client {
   cookie = "";
+  jar = new Map<string, string>();
   constructor(private base: string) {}
 
   async req(
     method: string,
     url: string,
-    opts: { body?: unknown; bearer?: string; headers?: Record<string, string>; raw?: boolean; noCookie?: boolean } = {}
+    opts: { body?: unknown; bearer?: string; headers?: Record<string, string>; raw?: boolean; noCookie?: boolean; manual?: boolean } = {}
   ): Promise<Reply> {
     const headers: Record<string, string> = {};
     if (!opts.raw) headers["x-aon-request"] = "1";
     if (opts.body !== undefined) headers["content-type"] = "application/json";
-    if (this.cookie && !opts.noCookie) headers.cookie = this.cookie;
+    const cookies = [this.cookie, ...[...this.jar].map(([k, v]) => `${k}=${v}`)].filter(Boolean);
+    if (cookies.length && !opts.noCookie) headers.cookie = cookies.join("; ");
     if (opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
     Object.assign(headers, opts.headers ?? {});
     const r = await fetch(this.base + url, {
       method,
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      redirect: opts.manual ? "manual" : "follow",
     });
-    const set = r.headers.get("set-cookie");
-    const m = set && /sophub_session=([^;]*)/.exec(set);
-    if (m) this.cookie = m[1] ? `sophub_session=${m[1]}` : "";
+    for (const set of r.headers.getSetCookie()) {
+      const m = /^([^=]+)=([^;]*)/.exec(set);
+      if (!m) continue;
+      if (m[1] === "sophub_session") this.cookie = m[2] ? `sophub_session=${m[2]}` : "";
+      else if (m[2]) this.jar.set(m[1], m[2]);
+      else this.jar.delete(m[1]);
+    }
     const text = await r.text();
     let json: any;
     try {
@@ -168,7 +178,7 @@ export class Client {
     } catch {
       /* not json */
     }
-    return { status: r.status, json, text, headers: r.headers };
+    return { status: r.status, json, text, headers: r.headers, location: r.headers.get("location") ?? "" };
   }
 }
 

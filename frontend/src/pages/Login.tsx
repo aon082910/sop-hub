@@ -8,13 +8,14 @@ interface Status {
   setup_pending: boolean;
   setup_local: boolean;
   registration_enabled: boolean;
+  sso_enabled: boolean;
 }
 
 export default function Login() {
-  const { login, claim } = useAuth();
+  const { login, loginCode, claim } = useAuth();
   const navigate = useNavigate();
   const [status, setStatus] = useState<Status | null>(null);
-  const [mode, setMode] = useState<"login" | "setup">("login");
+  const [mode, setMode] = useState<"login" | "setup" | "code">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -22,12 +23,20 @@ export default function Login() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    // A single sign-on answer comes back as /login?sso_error=<message> or, for an admin whose own second
+    // step is still asked for, /login?second_step=1.
+    const params = new URLSearchParams(window.location.search);
+    const ssoError = params.get("sso_error");
+    if (ssoError) setError(ssoError);
+    const ssoStep = params.get("second_step") === "1";
+    if (ssoStep) setMode("code");
+    if (ssoError || ssoStep) window.history.replaceState(null, "", window.location.pathname);
     api
       .get<Status>("/auth/status")
       .then((s) => {
         setStatus(s);
         // A new install opens on the setup form; after a reset it is one click away.
-        if (s.first_run) setMode("setup");
+        if (s.first_run && !ssoStep) setMode("setup");
       })
       .catch(() => undefined);
   }, []);
@@ -39,12 +48,22 @@ export default function Login() {
       if (mode === "setup") {
         if (password !== repeat) throw new Error("The two passwords do not match.");
         await claim(username, code, password, repeat);
-      } else {
-        await login(username, password);
+      } else if (mode === "code") {
+        await loginCode(code);
+      } else if ((await login(username, password)) === "second_step") {
+        setPassword("");
+        setCode("");
+        setMode("code");
+        return;
       }
       navigate("/");
     } catch (err) {
       setError((err as Error).message);
+      // After 5 wrong codes or 5 minutes the pending step ends: the password is needed again.
+      if (mode === "code" && (err as { body?: { step_ended?: boolean } }).body?.step_ended) {
+        setCode("");
+        setMode("login");
+      }
     }
   }
 
@@ -66,6 +85,16 @@ export default function Login() {
             )}
           </>
         )}
+        {mode === "code" && (
+          <>
+            <h2 style={{ fontSize: 16, marginTop: 0 }}>Second step</h2>
+            <p style={{ color: "var(--muted)", fontSize: 13 }}>Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+            <label>Code</label>
+            <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" autoFocus required />
+          </>
+        )}
+        {mode !== "code" && (
+          <>
         <label>Username or email</label>
         <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
         {mode === "setup" && (
@@ -89,11 +118,27 @@ export default function Login() {
             <input value={repeat} onChange={(e) => setRepeat(e.target.value)} type="password" autoComplete="new-password" required />
           </>
         )}
+          </>
+        )}
         {error && <p style={{ color: "#e35d5d" }}>{error}</p>}
         <button className="btn" type="submit">
-          {mode === "setup" ? "Set password and sign in" : "Sign in"}
+          {mode === "setup" ? "Set password and sign in" : mode === "code" ? "Continue" : "Sign in"}
         </button>
       </form>
+      {mode === "login" && status?.sso_enabled && (
+        <p>
+          <a className="btn secondary" href={`${api.base}/auth/oidc/start`}>
+            Sign in with single sign-on
+          </a>
+        </p>
+      )}
+      {mode === "code" && (
+        <p>
+          <a href="#" onClick={(e) => (e.preventDefault(), setMode("login"), setCode(""), setError(""))}>
+            Back to sign in
+          </a>
+        </p>
+      )}
       {mode === "login" && status?.setup_pending && (
         <p>
           <a href="#" onClick={(e) => (e.preventDefault(), setMode("setup"), setError(""))}>

@@ -1,4 +1,5 @@
-// Sign-in routes (AoN Sign-In Spec 1.0.2). The rules and shared state live in ../services/signin.ts.
+// Sign-in routes (AoN Sign-In Spec 2.0.1). The rules and shared state live in ../services/signin.ts, the
+// second step in ../services/secondStep.ts and single sign-on in ../services/sso.ts.
 import { Router, type NextFunction, type Response } from "express";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
@@ -23,11 +24,15 @@ import {
   requireAdmin,
   logSignin,
   USERNAME_RE,
+  loginOf,
+  userById,
   type AuthedRequest,
   type UserRow,
 } from "../services/signin.js";
+import * as second from "../services/secondStep.js";
+import * as sso from "../services/sso.js";
 
-const { checkPolicy, hashPassword, verify, verifyDummy, SetupBusyError } = signin;
+const { checkPolicy, hashPassword, verify, verifyDummy, SetupBusyError, StepBusyError, StepEndedError, PendingFullError } = signin;
 
 export const authRouter = Router();
 
@@ -59,9 +64,12 @@ function loginName(body: any): string {
 
 /**
  * Checks a username or email and password with the rate limit (S-RATE-*), the dummy hash for unknown
- * users (S-PASS-5) and the re-hash of older hashes (S-PASS-3). Answers the same for every failure.
+ * users and single sign-on accounts (S-PASS-5) and the re-hash of older hashes (S-PASS-3). Answers the
+ * same for every failure. Does not clear the limiter: the caller does, after the second step if the
+ * account has one (S-2FA-5). The limiter key uses the account's own name (its username, else its email),
+ * so typing the username or the email counts toward one counter, at the password and at the code.
  */
-async function checkPassword(req: AuthedRequest, res: Response, event: string): Promise<UserRow | undefined> {
+async function checkPassword(req: AuthedRequest, res: Response, event: string): Promise<{ user: UserRow; key: string } | undefined> {
   const login = loginName(req.body);
   const password = req.body?.password;
   if (!login || typeof password !== "string" || !password) {
@@ -69,19 +77,20 @@ async function checkPassword(req: AuthedRequest, res: Response, event: string): 
     return undefined;
   }
   const { client } = clientOf(req);
-  const key = limitKey(client, login);
+  const user = await findUser(login);
+  const key = limitKey(client, user ? loginOf(user) : login);
   if (limiter.blocked(key)) {
     logSignin(`${event} refused`, login, client, "rate-limited");
     res.status(429).json({ error: "Too many failed sign-ins. Try again in 15 minutes." });
     return undefined;
   }
-  const user = await findUser(login);
   let result = { ok: false, needsRehash: false };
-  if (user && user.password_hash) result = await verify(password, user.password_hash);
+  if (user && user.password_hash && user.source !== "sso") result = await verify(password, user.password_hash);
   else await verifyDummy(password);
   if (!result.ok) {
     limiter.fail(key);
-    logSignin(`${event} failed`, login, client, user ? (user.password_hash ? "wrong password" : "no password yet") : "unknown user");
+    const why = !user ? "unknown user" : user.source === "sso" ? "single sign-on account" : user.password_hash ? "wrong password" : "no password yet";
+    logSignin(`${event} failed`, login, client, why);
     res.status(401).json({ error: "Wrong username or password." }); // S-RATE-3: same answer for every case
     return undefined;
   }
@@ -92,9 +101,7 @@ async function checkPassword(req: AuthedRequest, res: Response, event: string): 
       user!.password_hash,
     ]);
   }
-  limiter.success(key);
-  logSignin(`${event} ok`, user!.username ?? user!.email, client);
-  return user;
+  return { user: user!, key };
 }
 
 // What the sign-in page needs to know. Never includes the setup code or a username (S-SETUP-3, S-RATE-3).
@@ -106,6 +113,7 @@ authRouter.get("/status", async (req, res) => {
     setup_pending: (await unclaimedCount()) > 0,
     setup_local: clientOf(req).local,
     registration_enabled: (await getSetting("registration_enabled", false)) === true,
+    sso_enabled: sso.enabled(),
   });
 });
 
@@ -162,9 +170,79 @@ authRouter.post("/register", async (req, res) => {
 });
 
 authRouter.post("/login", async (req: AuthedRequest, res) => {
-  const user = await checkPassword(req, res, "sign-in");
-  if (!user) return;
+  const checked = await checkPassword(req, res, "sign-in");
+  if (!checked) return;
+  const { user, key } = checked;
+  const { client } = clientOf(req);
+  // S-2FA-5: with the second step on, a right password makes no session yet but a pending step (5 minutes,
+  // token in an HttpOnly cookie). The right password counts as a try and the counter is cleared only after
+  // a right code, so knowing the password does not give unlimited code guesses.
+  if (second.isOn(user)) {
+    limiter.fail(key);
+    try {
+      second.beginStep(req, res, user);
+    } catch (err) {
+      if (err instanceof PendingFullError) return res.status(503).json({ error: "Too many sign-ins are waiting. Try again in a few minutes." });
+      throw err;
+    }
+    logSignin("sign-in password ok, waiting for the second step", loginOf(user), client);
+    return res.json({ second_step: true });
+  }
+  limiter.success(key);
+  logSignin("sign-in ok", loginOf(user), client);
   await startSession(req, res, user.id);
+  res.json({ user: publicUser(user) });
+});
+
+// The second step of a sign-in that waits for one (S-2FA-5): an authenticator code or a backup code. The
+// pending step's token is in the sophub_2fa cookie. A wrong code counts toward the limiter for this client
+// address and the account's name; after 5 wrong codes (or 5 minutes) the password is needed again. A right
+// code clears the counter and makes the session.
+authRouter.post("/login/code", async (req: AuthedRequest, res) => {
+  const token = second.stepToken(req);
+  const pending = second.parsePending(second.steps.peek(token));
+  const { client } = clientOf(req);
+  const ended = (msg: string) => {
+    second.endStepCookie(req, res);
+    return res.status(401).json({ error: msg, step_ended: true });
+  };
+  if (!pending) return ended("That sign-in has ended. Enter your password again.");
+  const user = await userById(pending.id);
+  if (!user || !second.isOn(user)) {
+    second.steps.end(token);
+    return ended("That sign-in has ended. Enter your password again.");
+  }
+  const name = loginOf(user);
+  const key = limitKey(client, name);
+  if (limiter.blocked(key)) {
+    logSignin("second step refused", name, client, "rate-limited");
+    return res.status(429).json({ error: "Too many failed tries. Try again in 15 minutes." });
+  }
+  const code = req.body?.code;
+  let used: second.CodeKind | null = null;
+  let result;
+  try {
+    result = await second.steps.check(token, async (who: string) => {
+      const p = second.parsePending(who);
+      used = p && typeof code === "string" ? await second.checkCode(p.id, code) : null;
+      return used !== null;
+    });
+  } catch (err) {
+    if (err instanceof StepBusyError) return res.status(409).json({ error: "That code is being checked. Try again in a moment." });
+    if (err instanceof StepEndedError) return ended("That sign-in has ended. Enter your password again.");
+    throw err;
+  }
+  if (!result.ok) {
+    limiter.fail(key);
+    logSignin("second step failed", name, client, "wrong code");
+    if (second.steps.peek(token) === null) return ended("Too many wrong codes. Enter your password again.");
+    return res.status(401).json({ error: "That code is not right." });
+  }
+  limiter.success(key);
+  second.endStepCookie(req, res);
+  await startSession(req, res, user.id, pending.kind);
+  if (used === "backup code") logSignin("backup code used", name, client);
+  logSignin(`sign-in ok (second step: ${used})`, name, client);
   res.json({ user: publicUser(user) });
 });
 
@@ -227,9 +305,19 @@ authRouter.post("/logout", async (req: AuthedRequest, res) => {
 });
 
 authRouter.get("/me", requireAuth, requireSession, async (req: AuthedRequest, res) => {
-  const r = await pool.query("SELECT id, username, email, name, role FROM users WHERE id = $1", [req.userId]);
-  if (!r.rowCount) return res.status(401).json({ error: "Not signed in" });
-  res.json({ user: publicUser(r.rows[0]) });
+  const user = await userById(req.userId!);
+  if (!user) return res.status(401).json({ error: "Not signed in" });
+  res.json({
+    user: publicUser(user),
+    security: {
+      source: user.source,
+      session_kind: req.sessionKind,
+      totp: second.isOn(user),
+      backup_codes_left: second.backupCodesLeft(user),
+      sso_bound: Boolean(user.oidc_key),
+      sso_enabled: sso.enabled(),
+    },
+  });
 });
 
 // S-SESS-4: a password change ends every other session of the user. Extension tokens stay
@@ -239,7 +327,8 @@ authRouter.post("/change-password", requireAuth, requireSession, async (req: Aut
   const bad = policyError(newPassword);
   if (bad) return res.status(400).json({ error: `new ${bad}` });
   if (repeat !== undefined && repeat !== newPassword) return res.status(400).json({ error: "the two new passwords do not match" });
-  const r = await pool.query("SELECT password_hash FROM users WHERE id = $1", [req.userId]);
+  const r = await pool.query("SELECT password_hash, source FROM users WHERE id = $1", [req.userId]);
+  if (r.rows[0]?.source === "sso") return res.status(400).json({ error: "This account signs in with single sign-on and has no password here." });
   if (!r.rowCount || !(await verify(String(currentPassword ?? ""), r.rows[0].password_hash)).ok) {
     return res.status(401).json({ error: "current password incorrect" });
   }
@@ -251,10 +340,26 @@ authRouter.post("/change-password", requireAuth, requireSession, async (req: Aut
 
 // ---- Extension tokens (S-TOK-1) ---------------------------------------------------------------
 
-// The capture extension signs in here and gets an sh_ token that can only upload captures.
+// The capture extension signs in here and gets an sh_ token that can only upload captures. An account with
+// the second step on sends its code in the same request ("code"): a right password with a missing or wrong
+// code counts as a failed try (S-2FA-5) and gives no token.
 authRouter.post("/extension-token", async (req: AuthedRequest, res) => {
-  const user = await checkPassword(req, res, "extension sign-in");
-  if (!user) return;
+  const checked = await checkPassword(req, res, "extension sign-in");
+  if (!checked) return;
+  const { user, key } = checked;
+  const { client } = clientOf(req);
+  if (second.isOn(user)) {
+    const code = req.body?.code;
+    const used = typeof code === "string" && code.trim() ? await second.checkCode(user.id, code) : null;
+    if (!used) {
+      limiter.fail(key);
+      logSignin("extension sign-in failed", loginOf(user), client, code ? "wrong code" : "code missing");
+      return res.status(401).json({ error: "This account has a second step: enter the code from your authenticator app.", second_step: true });
+    }
+    if (used === "backup code") logSignin("backup code used", loginOf(user), client);
+  }
+  limiter.success(key);
+  logSignin("extension sign-in ok", loginOf(user), client);
   const raw = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "";
   const token = await createApiToken(user.id, raw || "Browser extension");
   res.status(201).json({ token, user: publicUser(user) });
@@ -286,13 +391,30 @@ authRouter.delete("/tokens/:id", requireAuth, requireSession, async (req: Authed
 // ---- Server settings (admin) ------------------------------------------------------------------
 
 authRouter.get("/settings", requireAuth, requireAdmin, async (_req, res) => {
-  res.json({ registration_enabled: (await getSetting("registration_enabled", false)) === true });
+  res.json({
+    registration_enabled: (await getSetting("registration_enabled", false)) === true,
+    sso_create_accounts: (await getSetting("sso_create_accounts", false)) === true,
+  });
 });
 
+// registration_enabled: self-registration (S-ACCT-4). sso_create_accounts: a single sign-on for which no
+// account exists makes a member account (S-OIDC-8, off by default).
 authRouter.put("/settings", requireAuth, requireAdmin, async (req: AuthedRequest, res) => {
-  const parsed = z.object({ registration_enabled: z.boolean() }).safeParse(req.body);
+  const parsed = z
+    .object({ registration_enabled: z.boolean().optional(), sso_create_accounts: z.boolean().optional() })
+    .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  await setSetting("registration_enabled", parsed.data.registration_enabled);
-  logSignin(`registration ${parsed.data.registration_enabled ? "turned on" : "turned off"}`, req.userId, clientOf(req).client);
-  res.json(parsed.data);
+  const { client } = clientOf(req);
+  if (parsed.data.registration_enabled !== undefined) {
+    await setSetting("registration_enabled", parsed.data.registration_enabled);
+    logSignin(`registration ${parsed.data.registration_enabled ? "turned on" : "turned off"}`, req.userId, client);
+  }
+  if (parsed.data.sso_create_accounts !== undefined) {
+    await setSetting("sso_create_accounts", parsed.data.sso_create_accounts);
+    logSignin(`accounts from single sign-on ${parsed.data.sso_create_accounts ? "turned on" : "turned off"}`, req.userId, client);
+  }
+  res.json({
+    registration_enabled: (await getSetting("registration_enabled", false)) === true,
+    sso_create_accounts: (await getSetting("sso_create_accounts", false)) === true,
+  });
 });

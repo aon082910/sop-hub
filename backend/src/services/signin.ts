@@ -1,6 +1,7 @@
-// SOP-Hub's use of the AoN Sign-In Spec 1.0.2 (vendored module in ../lib/aon-signin; the rules are in
+// SOP-Hub's use of the AoN Sign-In Spec 2.0.1 (vendored module in ../lib/aon-signin; the rules are in
 // that repo's SPEC.md). Everything about who is signed in lives here: trusted proxies, the first-login
 // setup code, the sign-in rate limit, browser sessions, extension tokens and the cross-site write check.
+// The second step is in secondStep.ts and single sign-on in sso.ts.
 // Rule IDs (S-...) point at the spec.
 
 import type { NextFunction, Request, Response } from "express";
@@ -120,9 +121,23 @@ export interface UserRow {
   name: string;
   role: string;
   password_hash: string;
+  totp_secret: string | null;
+  backup_codes: string | null;
+  oidc_key: string | null;
+  source: string;
 }
 
-const USER_COLS = "id, username, email, name, role, password_hash";
+export const USER_COLS = "id, username, email, name, role, password_hash, totp_secret, backup_codes, oidc_key, source";
+
+/** The name an account signs in with and is counted under in the limiter: its username, else its email. */
+export function loginOf(u: Pick<UserRow, "username" | "email">): string {
+  return u.username ?? u.email ?? "";
+}
+
+export async function userById(id: string): Promise<UserRow | undefined> {
+  const r = await pool.query(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [id]);
+  return r.rows[0];
+}
 
 /** Finds an account by username or email (case-insensitive; an exact match wins). */
 export async function findUser(login: string): Promise<UserRow | undefined> {
@@ -176,33 +191,41 @@ export async function setSetting(key: string, value: unknown): Promise<void> {
 
 export const COOKIE = "sophub_session";
 
-function readCookie(req: Request): string {
+export function readCookie(req: Request, name: string = COOKIE): string {
   const header = req.headers.cookie ?? "";
   for (const part of header.split(";")) {
     const i = part.indexOf("=");
     if (i < 0) continue;
-    if (part.slice(0, i).trim() === COOKIE) return part.slice(i + 1).trim();
+    if (part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
   }
   return "";
 }
 
-/** A new random token at every sign-in (S-SESS-5); only its SHA-256 is stored (S-SESS-3). */
-export async function startSession(req: Request, res: Response, userId: string): Promise<string> {
+/** Adds a cookie to the answer (HttpOnly, SameSite=Lax, Secure over HTTPS); maxAge 0 removes it. */
+export function setCookie(req: Request, res: Response, name: string, value: string, maxAge: number): void {
+  res.append("Set-Cookie", sessionCookie(name, value, isHttps(req), maxAge));
+}
+
+/**
+ * A new random token at every sign-in (S-SESS-5); only its SHA-256 is stored (S-SESS-3). kind says how the
+ * sign-in was made: "password" (with or without the second step) or "sso".
+ */
+export async function startSession(req: Request, res: Response, userId: string, kind: "password" | "sso" = "password"): Promise<string> {
   const token = newToken();
   const h = hashToken(token);
   await pool.query("DELETE FROM sessions WHERE expires_at <= now()");
   await pool.query(
-    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))",
-    [h, userId, SESSION_MAX_AGE]
+    "INSERT INTO sessions (token_hash, user_id, expires_at, kind) VALUES ($1, $2, now() + make_interval(secs => $3), $4)",
+    [h, userId, SESSION_MAX_AGE, kind]
   );
-  res.setHeader("Set-Cookie", sessionCookie(COOKIE, token, isHttps(req), SESSION_MAX_AGE));
+  setCookie(req, res, COOKIE, token, SESSION_MAX_AGE);
   return h;
 }
 
 export async function endSession(req: AuthedRequest, res: Response): Promise<void> {
   const token = readCookie(req);
   if (token) await pool.query("DELETE FROM sessions WHERE token_hash = $1", [hashToken(token)]);
-  res.setHeader("Set-Cookie", sessionCookie(COOKIE, "", isHttps(req), 0));
+  setCookie(req, res, COOKIE, "", 0);
 }
 
 /** S-SESS-4: a password change ends every other session of that user. */
@@ -230,6 +253,8 @@ export interface AuthedRequest extends Request {
   userRole?: string;
   authKind?: "session" | "token";
   sessionHash?: string;
+  /** How the browser session was made (S-OIDC-8: binding single sign-on needs a password session). */
+  sessionKind?: "password" | "sso";
   tokenId?: string;
 }
 
@@ -265,7 +290,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
   if (!cookie) return res.status(401).json({ error: "Not signed in" });
   const h = hashToken(cookie);
   const r = await pool.query(
-    `SELECT s.user_id, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT s.user_id, s.kind, u.role FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now() AND u.password_hash <> ''`,
     [h]
   );
@@ -274,6 +299,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
   req.userRole = r.rows[0].role;
   req.authKind = "session";
   req.sessionHash = h;
+  req.sessionKind = r.rows[0].kind === "sso" ? "sso" : "password";
   next();
 }
 
@@ -301,6 +327,16 @@ export function writeGuard(req: Request, res: Response, next: NextFunction) {
   if (req.method === "POST" && req.path === "/auth/extension-token") return next();
   if (proxies.checkWrite(fromNode(req), corsOrigins)) return next();
   res.status(403).json({ error: "cross-origin request refused" });
+}
+
+/**
+ * S-CSRF-6: pages that post send Referrer-Policy: same-origin, never no-referrer. A browser sends no
+ * Sec-Fetch-Site on a plain-HTTP LAN address, so the write check relies on Origin; with no-referrer
+ * the browser would send "Origin: null" and SOP-Hub's own writes would be refused.
+ */
+export function referrerPolicy(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Referrer-Policy", "same-origin");
+  next();
 }
 
 /** S-LOG-1: sign-in results with time, username, client address and reason. Never passwords or codes. */
