@@ -129,7 +129,7 @@ export async function findUser(login: string): Promise<UserRow | undefined> {
   const r = await pool.query(
     `SELECT ${USER_COLS} FROM users
       WHERE lower(username) = lower($1) OR lower(email) = lower($1)
-      ORDER BY (username = $1 OR email = $1) DESC, created_at
+      ORDER BY (username = $1 OR email = $1) IS TRUE DESC, created_at
       LIMIT 1`,
     [login]
   );

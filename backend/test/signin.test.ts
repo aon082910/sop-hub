@@ -221,6 +221,11 @@ test("upgrade from a 1.0.x database: logins and data survive, bcrypt is re-hashe
   const ws = await query(db, "INSERT INTO workspaces (name, owner_id) VALUES ('Home', $1) RETURNING id", [u.rows[0].id]);
   await query(db, "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin')", [ws.rows[0].id, u.rows[0].id]);
   await query(db, "INSERT INTO guides (workspace_id, author_id, title) VALUES ($1, $2, 'Old guide')", [ws.rows[0].id, u.rows[0].id]);
+  // 1.0.x compared emails case-sensitively, so two accounts may differ only in case.
+  for (const [email, pw] of [["Case@example.com", "upper-password"], ["case@example.com", "lower-password"]]) {
+    const h = bcrypt.hashSync(pw, 10).replace(/^\$2b\$/, "$2a$");
+    await query(db, "INSERT INTO users (email, password_hash, name, created_at) VALUES ($1, $2, $1, now() + interval '1 minute')", [email, h]);
+  }
 
   await migrate(db); // as entrypoint.sh runs migrate.js before the server
   const server = await startServer(db);
@@ -244,7 +249,12 @@ test("upgrade from a 1.0.x database: logins and data survive, bcrypt is re-hashe
   assert.match(after.rows[0].password_hash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/, "re-hashed at sign-in (S-PASS-3)");
   const guides = await c.req("GET", `/guides?workspaceId=${ws.rows[0].id}`);
   assert.deepEqual(guides.json.guides.map((g: any) => g.title), ["Old guide"]);
-  assert.equal((await query(db, "SELECT COUNT(*)::int AS n FROM users")).rows[0].n, 1, "no aon0829 added");
+  assert.equal((await query(db, "SELECT COUNT(*)::int AS n FROM users WHERE username IS NOT NULL")).rows[0].n, 0, "no aon0829 added");
+  for (const [email, pw] of [["Case@example.com", "upper-password"], ["case@example.com", "lower-password"]]) {
+    const r2 = await new Client(server.base).req("POST", "/auth/login", { body: { email, password: pw } });
+    assert.equal(r2.status, 200, `${email} signs in with its own password`);
+    assert.equal(r2.json.user.email, email);
+  }
 
   // A second start (and migrate) changes nothing.
   await migrate(db);
