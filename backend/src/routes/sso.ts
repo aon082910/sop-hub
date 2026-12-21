@@ -63,7 +63,7 @@ ssoRouter.get("/start", async (req, res) => {
   if (limiter.blocked(key)) return toLogin(res, "Too many failed sign-ins. Try again in 15 minutes.");
   let begun;
   try {
-    begun = (await sso.getProvider()).oidc.start();
+    begun = await sso.begin();
   } catch (err: any) {
     if (!(err instanceof OIDCError)) throw err;
     limiter.fail(key);
@@ -81,10 +81,10 @@ ssoRouter.get("/callback", async (req, res) => {
   const binding = readCookie(req, sso.BINDING_COOKIE);
   setCookie(req, res, sso.BINDING_COOKIE, "", 0);
   if (limiter.blocked(key)) return toLogin(res, "Too many failed sign-ins. Try again in 15 minutes.");
-  let cb;
+  let link;
   let claims;
   try {
-    ({ cb, claims } = await sso.finish(req.query as Record<string, unknown>, binding));
+    ({ claims, link } = await sso.finish(req.query as Record<string, unknown>, binding));
   } catch (err: any) {
     if (!(err instanceof OIDCError)) throw err;
     limiter.fail(key);
@@ -92,11 +92,11 @@ ssoRouter.get("/callback", async (req, res) => {
     return toLogin(res, SHOWN[err.kind] || "Single sign-on failed. Try again.");
   }
 
-  if (cb.link) {
+  if (link) {
     // Hand bind: only for the session that started it; makes no session and changes none.
-    const why = await sso.bindByHand(cb.link, await sessionUserId(req), claims);
-    const user = await userById(cb.link).catch(() => undefined);
-    const name = user ? loginOf(user) : cb.link;
+    const why = await sso.bindByHand(link, await sessionUserId(req), claims);
+    const user = await userById(link).catch(() => undefined);
+    const name = user ? loginOf(user) : link;
     if (why) {
       limiter.fail(key);
       logSignin("single sign-on bind refused", name, client, why);
@@ -115,7 +115,7 @@ ssoRouter.get("/callback", async (req, res) => {
   }
   const user = found.user;
   const name = loginOf(user);
-  if (user.role === "admin" && ssoNeedsSecondStep(true, sso.config().providerTwoFactor)) {
+  if (user.role === "admin" && ssoNeedsSecondStep(true, sso.providerTwoFactor())) {
     // Only a hand-bound admin gets here (S-OIDC-8). SOP-Hub's own second step still runs, unless the provider
     // is known to ask for its second factor (OIDC_PROVIDER_2FA).
     if (!second.isOn(user)) {
@@ -174,7 +174,7 @@ ssoRouter.post("/link", requireAuth, async (req: AuthedRequest, res) => {
   if (limiter.blocked(key)) return res.status(429).json({ error: "Too many failed sign-ins. Try again in 15 minutes." });
   let begun;
   try {
-    begun = (await sso.getProvider()).oidc.startLink(String(user.id));
+    begun = await sso.begin(String(user.id));
   } catch (err: any) {
     if (!(err instanceof OIDCError)) throw err;
     limiter.fail(key);

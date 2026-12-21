@@ -12,7 +12,7 @@
     "start": "node dist/index.js",
     "migrate": "tsx src/db/migrate.ts",
     "reset-password": "tsx src/cli.ts reset-password",
-    "test": "tsx --test test/security.test.ts test/main-paths.test.ts test/signin.test.ts test/signin2.test.ts src/lib/aon-signin/signin.test.js"
+    "test": "tsx --test test/security.test.ts test/main-paths.test.ts test/signin.test.ts test/signin2.test.ts test/upgrade.test.ts src/lib/aon-signin/signin.test.js src/lib/aon-signin/sso.test.js"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
