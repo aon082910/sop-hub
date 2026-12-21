@@ -68,7 +68,7 @@ export default function Login() {
   }
 
   return (
-    <div style={{ maxWidth: 380, margin: "80px auto" }}>
+    <div className="signin">
       <h1>SOP-Hub</h1>
       <form className="card" onSubmit={onSubmit}>
         {mode === "setup" && (
@@ -79,7 +79,7 @@ export default function Login() {
               local network. The first account is <code>aon0829</code> unless <code>AUTH_USERNAME</code> says otherwise.
             </p>
             {status && !status.setup_local && (
-              <p style={{ color: "#e35d5d", fontSize: 13 }}>
+              <p className="error" style={{ fontSize: 13 }}>
                 This browser is not on the server's local network, so setup will be refused here.
               </p>
             )}
@@ -120,7 +120,7 @@ export default function Login() {
         )}
           </>
         )}
-        {error && <p style={{ color: "#e35d5d" }}>{error}</p>}
+        {error && <p className="error">{error}</p>}
         <button className="btn" type="submit">
           {mode === "setup" ? "Set password and sign in" : mode === "code" ? "Continue" : "Sign in"}
         </button>

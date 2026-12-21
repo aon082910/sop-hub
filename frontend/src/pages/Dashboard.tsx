@@ -98,48 +98,40 @@ export default function Dashboard() {
   }
 
   return (
-    <div style={{ display: "flex", gap: 24 }}>
-      <div style={{ width: 200, flexShrink: 0 }}>
-        <div className="toolbar" style={{ marginBottom: 8 }}>
-          <strong style={{ flex: 1 }}>Folders</strong>
-          <button className="btn secondary" onClick={createFolder}>
+    <div className="guides">
+      <div className="folders">
+        <div className="head">
+          <strong>Folders</strong>
+          <button className="btn quiet" onClick={createFolder} title="New folder" aria-label="New folder">
             +
           </button>
         </div>
-        <div
-          className={`guide-list-item${activeFolder === null ? " active" : ""}`}
-          style={{ cursor: "pointer" }}
-          onClick={() => setActiveFolder(null)}
-        >
-          All guides
+        <div className={`folder${activeFolder === null ? " active" : ""}`}>
+          <button className="name" onClick={() => setActiveFolder(null)}>
+            All guides
+          </button>
         </div>
-        <div
-          className={`guide-list-item${activeFolder === UNFILED ? " active" : ""}`}
-          style={{ cursor: "pointer" }}
-          onClick={() => setActiveFolder(UNFILED)}
-        >
-          Unfiled
+        <div className={`folder${activeFolder === UNFILED ? " active" : ""}`}>
+          <button className="name" onClick={() => setActiveFolder(UNFILED)}>
+            Unfiled
+          </button>
         </div>
         {folders.map((f) => (
-          <div
-            key={f.id}
-            className={`guide-list-item${activeFolder === f.id ? " active" : ""}`}
-            style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}
-          >
-            <span style={{ flex: 1 }} onClick={() => setActiveFolder(f.id)}>
+          <div key={f.id} className={`folder${activeFolder === f.id ? " active" : ""}`}>
+            <button className="name" onClick={() => setActiveFolder(f.id)}>
               {f.name}
-            </span>
-            <button className="btn secondary" onClick={() => renameFolder(f)} title="Rename">
+            </button>
+            <button className="btn quiet" onClick={() => renameFolder(f)} title="Rename" aria-label={`Rename ${f.name}`}>
               ✎
             </button>
-            <button className="btn secondary" onClick={() => removeFolder(f)} title="Delete">
+            <button className="btn quiet danger" onClick={() => removeFolder(f)} title="Delete" aria-label={`Delete ${f.name}`}>
               ×
             </button>
           </div>
         ))}
       </div>
 
-      <div style={{ flex: 1 }}>
+      <div className="guide-list">
         <div className="toolbar">
           <h1 style={{ flex: 1, margin: 0 }}>Guides</h1>
           <button className="btn" onClick={createGuide}>
@@ -147,39 +139,43 @@ export default function Dashboard() {
           </button>
         </div>
 
-        <div className="card">
-          {loading && <p>Loading...</p>}
-          {!loading && guides.length === 0 && (
-            <p>No guides here yet. Create one manually, or capture a workflow with the SOP-Hub browser extension.</p>
-          )}
-          {guides.map((g) => (
-            <div className="guide-list-item" key={g.id}>
-              <div>
-                <a href="#" onClick={(e) => (e.preventDefault(), navigate(`/guides/${g.id}`))}>
-                  {g.title}
-                </a>{" "}
+        {loading && <p className="muted">Loading...</p>}
+        {!loading && guides.length === 0 && (
+          <div className="empty">
+            No guides here yet. Create one manually, or capture a workflow with the SOP-Hub browser extension.
+          </div>
+        )}
+        {guides.map((g) => (
+          <div className="guide-list-item guide-row" key={g.id}>
+            <div>
+              <a href="#" onClick={(e) => (e.preventDefault(), navigate(`/guides/${g.id}`))}>
+                {g.title}
+              </a>
+              <div className="meta">
                 <span className={`badge ${g.status}`}>{g.status}</span>
-              </div>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <select
-                  value={g.folder_id ?? UNFILED}
-                  onChange={(e) => moveGuide(g.id, e.target.value)}
-                  title="Move to folder"
-                >
-                  <option value={UNFILED}>Unfiled</option>
-                  {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-                <button className="btn secondary" onClick={() => removeGuide(g.id)}>
-                  Delete
-                </button>
+                Changed {new Date(g.updated_at).toLocaleDateString()}
               </div>
             </div>
-          ))}
-        </div>
+            <div className="side">
+              <select
+                value={g.folder_id ?? UNFILED}
+                onChange={(e) => moveGuide(g.id, e.target.value)}
+                title="Move to folder"
+                aria-label={`Folder of ${g.title}`}
+              >
+                <option value={UNFILED}>Unfiled</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+              <button className="btn quiet danger" onClick={() => removeGuide(g.id)}>
+                Delete
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

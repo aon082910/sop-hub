@@ -152,7 +152,7 @@ export default function AccountSettings() {
           )}
         </div>
       )}
-      {error && <p style={{ color: "#e35d5d" }}>{error}</p>}
+      {error && <p className="error">{error}</p>}
     </>
   );
 }

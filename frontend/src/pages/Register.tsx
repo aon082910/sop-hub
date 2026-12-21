@@ -22,7 +22,7 @@ export default function Register() {
   }
 
   return (
-    <div style={{ maxWidth: 360, margin: "80px auto" }}>
+    <div className="signin">
       <h1>Create your SOP-Hub account</h1>
       <form className="card" onSubmit={onSubmit}>
         <label>Name</label>
@@ -31,7 +31,7 @@ export default function Register() {
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
         <label>Password</label>
         <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" minLength={12} autoComplete="new-password" required />
-        {error && <p style={{ color: "#e35d5d" }}>{error}</p>}
+        {error && <p className="error">{error}</p>}
         <button className="btn" type="submit">
           Create account
         </button>

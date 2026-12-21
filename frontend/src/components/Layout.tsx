@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "../auth";
 
@@ -7,14 +7,14 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <h1>SOP-Hub</h1>
+        <div className="brand">SOP-Hub</div>
         <nav>
-          <Link to="/">Guides</Link>
-          <Link to="/settings">Settings</Link>
+          <NavLink to="/" end>Guides</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
         </nav>
-        <div style={{ marginTop: 40, fontSize: 13, color: "var(--muted)" }}>
+        <div className="account">
           <div>{user?.name ?? user?.username}</div>
-          <button className="btn secondary" style={{ marginTop: 8 }} onClick={logout}>
+          <button className="btn secondary" onClick={logout}>
             Log out
           </button>
         </div>

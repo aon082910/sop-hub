@@ -12,8 +12,8 @@ export default function Settings() {
   }
 
   return (
-    <div>
-      <h1>Settings</h1>
+    <div className="narrow">
+      <h1 style={{ marginTop: 0 }}>Settings</h1>
       <div className="card">
         <label>AI provider for this browser</label>
         <select value={provider} onChange={(e) => save(e.target.value)}>
