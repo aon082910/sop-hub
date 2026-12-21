@@ -1,4 +1,4 @@
-/* Look: Scribe. Rules in DESIGN.md (repo root). Light first; dark follows the system. */
+/* Layout: Scribe. Colors: our own. Rules in DESIGN.md (repo root). Light first; dark follows the system. */
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
@@ -9,8 +9,8 @@
   --control: #8a90a0;
   --text: #0b0c12;
   --muted: #5b6170;
-  --accent: #4535ff;
-  --accent-soft: #eeecff;
+  --accent: #1f62b8;
+  --accent-soft: #e6effb;
   --accent-ink: #ffffff;
   --cta: #000000;
   --cta-ink: #ffffff;
@@ -33,8 +33,8 @@
     --control: #6f7588;
     --text: #f1f2f6;
     --muted: #a3a9b8;
-    --accent: #aaa3ff;
-    --accent-soft: #26234a;
+    --accent: #8fb8f5;
+    --accent-soft: #1b2c47;
     --accent-ink: #0f1016;
     --cta: #ffffff;
     --cta-ink: #0b0c12;
