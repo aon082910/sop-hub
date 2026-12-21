@@ -6,9 +6,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { skip, createDb, dropDb, startServer, Client, claim, type Server } from "./helpers.js";
 
+// Stands in for the built frontend, which the tests do not build.
+const PAGE = '<!doctype html><div id="root">SOP-Hub test page</div>';
+// What Chrome sends when a page is opened or reloaded.
+const PAGE_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+
 let db: string;
+let frontend: string;
 let server: Server;
 let req: (method: string, url: string, opts?: { body?: unknown; client?: Client }) => ReturnType<Client["req"]>;
 
@@ -16,7 +25,9 @@ let req: (method: string, url: string, opts?: { body?: unknown; client?: Client 
 test.before(async () => {
   if (skip) return;
   db = await createDb();
-  server = await startServer(db);
+  frontend = fs.mkdtempSync(path.join(os.tmpdir(), "sophub-page-"));
+  fs.writeFileSync(path.join(frontend, "index.html"), PAGE);
+  server = await startServer(db, { FRONTEND_DIST: frontend });
   const anon = new Client(server.base);
   req = (method, url, opts = {}) => (opts.client ?? anon).req(method, url, { body: opts.body, noCookie: !opts.client });
 });
@@ -25,6 +36,7 @@ test.after(async () => {
   if (skip) return;
   await server?.stop();
   await dropDb(db);
+  fs.rmSync(frontend, { recursive: true, force: true });
 });
 
 let alice: { client: Client; workspaceId: string };
@@ -100,6 +112,35 @@ test("create a guide with a step, then read it back and find it in the list", { 
   const list = await req("GET", `/guides?workspaceId=${alice.workspaceId}`, { client: alice.client });
   assert.equal(list.status, 200);
   assert.deepEqual(list.json.guides.map((x: any) => x.id), [guideId]);
+});
+
+test("opening /guides/<id> in the browser gives the page; an API request gives JSON", { skip }, async () => {
+  const url = `/guides/${guideId}`;
+  const page = { headers: { accept: PAGE_ACCEPT }, raw: true };
+
+  for (const client of [alice.client, new Client(server.base)]) {
+    const r = await client.req("GET", url, page);
+    assert.equal(r.status, 200, "signed in or not: the page handles the sign-in");
+    assert.match(r.headers.get("content-type") ?? "", /^text\/html/);
+    assert.equal(r.text, PAGE);
+    assert.match(r.headers.get("vary") ?? "", /\bAccept\b/, "the cached page is not reused for the API");
+  }
+
+  // fetch() sends Accept: */*, as the frontend and the extension do.
+  for (const accept of ["*/*", "application/json"]) {
+    const r = await alice.client.req("GET", url, { headers: { accept } });
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-type") ?? "", /^application\/json/);
+    assert.equal(r.json.guide.id, guideId);
+    assert.match(r.headers.get("vary") ?? "", /\bAccept\b/, "the cached JSON is not reused for the page");
+  }
+  const anon = await new Client(server.base).req("GET", url);
+  assert.equal(anon.status, 401);
+  assert.equal(anon.text.includes(PAGE), false);
+
+  // Only that one path is shared: other API paths answer as the API whatever the browser asks for.
+  const list = await alice.client.req("GET", `/guides?workspaceId=${alice.workspaceId}`, page);
+  assert.match(list.headers.get("content-type") ?? "", /^application\/json/);
 });
 
 test("update a guide; publishing makes a public share link and drafts stay private", { skip }, async () => {
