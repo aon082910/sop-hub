@@ -28,7 +28,7 @@ The image runs on amd64 (Unraid, most PCs) and, since 1.1.1, on arm64 (Raspberry
 | Port | `8080` | Web UI |
 | `/config` | `/mnt/user/appdata/sop-hub` | Database and uploads |
 | `AUTH_USERNAME` | `aon0829` | Username of the first account on a new install |
-| `TRUSTED_PROXIES` | empty | Reverse proxies whose forwarding headers are trusted (IPs or CIDRs) |
+| `TRUSTED_PROXIES` | empty | Reverse proxies whose forwarding headers are trusted (IPs or CIDRs). **Set it behind a tunnel or proxy**, see below |
 | `CORS_ORIGINS` | empty | Extra full origins allowed to write with the session cookie |
 | `SOPHUB_KEY_FILE` | `/config/totp.key` | Key file for authenticator secrets (made at first start; back it up with `/config`) |
 | `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Empty: single sign-on is off |
@@ -132,8 +132,14 @@ address out of Cloudflare Access (SOP-Hub reads its discovery document and token
 ## Behind a reverse proxy
 
 Keep the public `Host` header (cloudflared does by default: do not set an "HTTP Host Header"
-override), or every sign-in fails with 403. Set `TRUSTED_PROXIES` only to the proxy's own address,
-and only if you need the real client address in the log.
+override), or every sign-in fails with 403.
+
+**Set `TRUSTED_PROXIES` to the proxy's own address when a Cloudflare tunnel or any reverse proxy is in
+front of SOP-Hub.** Since AoN Sign-In 2.1.0 (S-RATE-4), 50 failed sign-ins from one address in 15
+minutes block that address for every username. Behind a proxy that is not listed, every visitor has the
+proxy's address, so 50 failures by anyone block sign-in for everyone, you included, for up to 15
+minutes. To find the address, sign in once through the proxy and read `client=` on the `sign-in ok`
+line in the log. Leave it empty only when people reach SOP-Hub directly.
 
 ## Help
 
