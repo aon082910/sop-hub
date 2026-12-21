@@ -6,6 +6,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,8 +76,20 @@ export interface Server {
   stop: () => Promise<void>;
 }
 
+/** A free port from the system. A random number in a fixed range collided now and then when test files run in parallel. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as net.AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
 export async function startServer(db: string, env: Record<string, string> = {}): Promise<Server> {
-  const port = 19500 + Math.floor(Math.random() * 400);
+  const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sophub-test-"));
   fs.mkdirSync(path.join(tmp, "uploads"));
