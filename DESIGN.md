@@ -4,17 +4,18 @@ Read this before you change `frontend/src/styles.css`, the pages in `frontend/sr
 
 ## Reference
 
-**Scribe** (scribe.com, the step-by-step guide maker). SOP-Hub does the same job: capture a workflow, get numbered steps with screenshots, share or export them. Values below come from scribe.com (read 2026-12-20): white page, light gray panels `#f4f5f7`, black text and black pill buttons, one indigo `#4535ff`, 14px card corners.
+**Scribe** (scribe.com, the step-by-step guide maker). SOP-Hub does the same job: capture a workflow, get numbered steps with screenshots, share or export them. Values below come from scribe.com (read 2026-12-20): white page, light gray panels `#f4f5f7`, black text and black pill buttons, 14px card corners.
 
 - A guide reads like a document: title, short description, then numbered steps.
-- Each step is a numbered indigo circle, a bold title, a sentence, and a wide screenshot.
-- Black pills for the main action, white pills for the rest. Indigo marks the current place, links and step numbers.
+- Each step is a numbered blue circle, a bold title, a sentence, and a wide screenshot.
+- Black pills for the main action, white pills for the rest. Blue marks the current place, links and step numbers.
 
 What we change on purpose:
 
 - The reference font (ABC Diatype) is not free to bundle. We use Inter if it is installed, else the system font.
 - We add a dark theme that follows the system setting.
-- No logo, artwork or wording from the reference.
+- The main color is the blue of our own icon, not the reference's indigo.
+- No logo, artwork, main color or wording from the reference.
 
 ## Colors
 
@@ -27,7 +28,7 @@ Defined at the top of `styles.css`. The extension popup repeats the ones it need
 | `--border` | `#e3e5ea` | `#2d303d` | Card lines. |
 | `--control` | `#8a90a0` | `#6f7588` | Input lines (3:1). |
 | `--text` / `--muted` | `#0b0c12` / `#5b6170` | `#f1f2f6` / `#a3a9b8` | Text / hints. |
-| `--accent` / `--accent-soft` | `#4535ff` / `#eeecff` | `#aaa3ff` / `#26234a` | Links, step numbers, current page and folder, share link bar. |
+| `--accent` / `--accent-soft` | `#1f62b8` / `#e6effb` | `#8fb8f5` / `#1b2c47` | Links, step numbers, current page and folder, share link bar. |
 | `--cta` / `--cta-ink` | `#000000` / `#ffffff` | `#ffffff` / `#0b0c12` | Main buttons. |
 | `--good`, `--bad`, `--warn` | `#0f6b3a`, `#b3261e`, `#8a5200` | `#7fdca2`, `#ff8f86`, `#f0c060` | Published, errors, warnings. |
 
@@ -69,7 +70,7 @@ Defined at the top of `styles.css`. The extension popup repeats the ones it need
 ## Do not
 
 - Do not put a screenshot beside its text again; steps read top to bottom.
-- Do not use indigo for buttons. It marks where you are and what is a link.
+- Do not use blue for buttons. It marks where you are and what is a link.
 - Do not write color values in the pages; use the names above.
 - Do not restyle exports from here. PDF and HTML exports have their own templates and branding settings.
 - Do not load fonts or scripts from other sites.
