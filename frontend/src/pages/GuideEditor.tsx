@@ -210,10 +210,11 @@ export default function GuideEditor() {
   const shareUrl = guide.share_slug ? `${window.location.origin}/share/${guide.share_slug}` : null;
 
   return (
-    <div>
-      <div className="toolbar">
+    <div className="narrow">
+      <div className="toolbar" style={{ marginBottom: 0 }}>
         <input
-          style={{ fontSize: 22, fontWeight: 600, marginBottom: 0, flex: 1 }}
+          className="doc-title"
+          aria-label="Guide title"
           value={guide.title}
           onChange={(e) => saveGuideField("title", e.target.value)}
         />
@@ -221,6 +222,8 @@ export default function GuideEditor() {
       </div>
 
       <textarea
+        className="doc-desc"
+        aria-label="Guide description"
         placeholder="Guide description"
         value={guide.description}
         onChange={(e) => saveGuideField("description", e.target.value)}
@@ -228,8 +231,8 @@ export default function GuideEditor() {
       />
 
       <div className="toolbar">
-        <button className="btn secondary" disabled={busyGuide} onClick={aiSummary}>
-          {busyGuide ? "Thinking..." : "✨ AI: Generate title & summary"}
+        <button className="btn" onClick={publish}>
+          {guide.status === "published" ? "Republish" : "Publish"}
         </button>
         <button className="btn secondary" onClick={() => fileInput.current?.click()}>
           + Add step (upload screenshot)
@@ -241,44 +244,106 @@ export default function GuideEditor() {
           hidden
           onChange={(e) => e.target.files?.[0] && addStep(e.target.files[0])}
         />
-        <button className="btn" onClick={publish}>
-          {guide.status === "published" ? "Republish" : "Publish"}
+        <button className="btn secondary" disabled={busyGuide} onClick={aiSummary}>
+          {busyGuide ? "Thinking..." : "✨ AI: Generate title & summary"}
         </button>
-        <button className="btn secondary" onClick={() => exportAs("pdf")}>
+      </div>
+      <div className="toolbar" role="group" aria-label="Export">
+        <button className="btn quiet" onClick={() => exportAs("pdf")}>
           Export PDF
         </button>
-        <button className="btn secondary" onClick={() => exportAs("pdf", "branded")}>
+        <button className="btn quiet" onClick={() => exportAs("pdf", "branded")}>
           Export branded PDF
         </button>
-        <button className="btn secondary" onClick={() => exportAs("html")}>
+        <button className="btn quiet" onClick={() => exportAs("html")}>
           Export HTML
         </button>
-        <button className="btn secondary" onClick={() => exportAs("markdown")}>
+        <button className="btn quiet" onClick={() => exportAs("markdown")}>
           Export Markdown
         </button>
       </div>
 
       {shareUrl && (
-        <p>
+        <p className="share">
           Share link: <a href={shareUrl}>{shareUrl}</a>
         </p>
       )}
 
       {steps.map((step, i) => (
-        <div className="card step-card" key={step.id}>
+        <section className="step" key={step.id}>
+          <div className="head">
+            <span className="num" aria-label={`Step ${i + 1}`}>
+              {i + 1}
+            </span>
+            <div className="words">
+              <input
+                placeholder="Step title"
+                aria-label={`Step ${i + 1} title`}
+                value={step.title}
+                onChange={(e) => updateStep(step.id, { title: e.target.value })}
+              />
+              <textarea
+                placeholder="Instruction"
+                aria-label={`Step ${i + 1} instruction`}
+                rows={2}
+                value={step.instruction}
+                onChange={(e) => updateStep(step.id, { instruction: e.target.value })}
+              />
+            </div>
+            {step.redacted && <span className="badge">redacted</span>}
+          </div>
+
+          <div className="tools">
+            <button className="btn quiet" onClick={() => move(step.id, -1)} title="Move up" aria-label="Move up">
+              ↑
+            </button>
+            <button className="btn quiet" onClick={() => move(step.id, 1)} title="Move down" aria-label="Move down">
+              ↓
+            </button>
+            {step.image_path && (
+              <button className="btn quiet" disabled={busyStepId === step.id} onClick={() => aiCaption(step.id)}>
+                {busyStepId === step.id ? "Thinking..." : "✨ AI: Describe screenshot"}
+              </button>
+            )}
+            <button
+              className="btn quiet"
+              disabled={busyStepId === step.id}
+              onClick={() => aiRewrite(step.id, step.instruction)}
+            >
+              ✨ AI: Rewrite
+            </button>
+            {step.image_path && redactingId !== step.id && (
+              <button className="btn quiet" onClick={() => startRedact(step.id)}>
+                Redact
+              </button>
+            )}
+            {redactingId === step.id && (
+              <>
+                <button className="btn" onClick={() => applyRedaction(step.id)} disabled={!pendingRects.length}>
+                  Apply redaction
+                </button>
+                <button className="btn secondary" onClick={undoLastRect} disabled={!pendingRects.length}>
+                  Undo last box
+                </button>
+                <button className="btn secondary" onClick={cancelRedact}>
+                  Cancel
+                </button>
+              </>
+            )}
+            <button className="btn quiet danger" onClick={() => removeStep(step.id)}>
+              Delete
+            </button>
+          </div>
+
           {step.image_path && redactingId === step.id ? (
             <div
-              style={{ position: "relative", cursor: "crosshair", userSelect: "none" }}
+              className="shot"
+              style={{ cursor: "crosshair", userSelect: "none" }}
               onMouseDown={onRedactMouseDown}
               onMouseMove={onRedactMouseMove}
               onMouseUp={onRedactMouseUp}
             >
-              <img
-                src={`${api.base}/uploads/${step.image_path}?v=${imgVersion[step.id] ?? 0}`}
-                alt=""
-                draggable={false}
-                style={{ display: "block" }}
-              />
+              <img src={`${api.base}/uploads/${step.image_path}?v=${imgVersion[step.id] ?? 0}`} alt="" draggable={false} />
               {[...pendingRects, ...(drawRect ? [drawRect] : [])].map((r, idx) => (
                 <div
                   key={idx}
@@ -297,66 +362,12 @@ export default function GuideEditor() {
             </div>
           ) : (
             step.image_path && (
-              <img src={`${api.base}/uploads/${step.image_path}?v=${imgVersion[step.id] ?? 0}`} alt="" />
+              <div className="shot">
+                <img src={`${api.base}/uploads/${step.image_path}?v=${imgVersion[step.id] ?? 0}`} alt="" />
+              </div>
             )
           )}
-          <div className="step-body">
-            <div className="toolbar" style={{ marginBottom: 8 }}>
-              <strong>Step {i + 1}</strong>
-              {step.redacted && <span className="badge">redacted</span>}
-              <button className="btn secondary" onClick={() => move(step.id, -1)}>
-                ↑
-              </button>
-              <button className="btn secondary" onClick={() => move(step.id, 1)}>
-                ↓
-              </button>
-              {step.image_path && (
-                <button className="btn secondary" disabled={busyStepId === step.id} onClick={() => aiCaption(step.id)}>
-                  {busyStepId === step.id ? "Thinking..." : "✨ AI: Describe screenshot"}
-                </button>
-              )}
-              {step.image_path && redactingId !== step.id && (
-                <button className="btn secondary" onClick={() => startRedact(step.id)}>
-                  Redact
-                </button>
-              )}
-              {redactingId === step.id && (
-                <>
-                  <button className="btn secondary" onClick={undoLastRect} disabled={!pendingRects.length}>
-                    Undo last box
-                  </button>
-                  <button className="btn" onClick={() => applyRedaction(step.id)} disabled={!pendingRects.length}>
-                    Apply redaction
-                  </button>
-                  <button className="btn secondary" onClick={cancelRedact}>
-                    Cancel
-                  </button>
-                </>
-              )}
-              <button
-                className="btn secondary"
-                disabled={busyStepId === step.id}
-                onClick={() => aiRewrite(step.id, step.instruction)}
-              >
-                ✨ AI: Rewrite
-              </button>
-              <button className="btn secondary" onClick={() => removeStep(step.id)}>
-                Delete
-              </button>
-            </div>
-            <input
-              placeholder="Step title"
-              value={step.title}
-              onChange={(e) => updateStep(step.id, { title: e.target.value })}
-            />
-            <textarea
-              placeholder="Instruction"
-              rows={2}
-              value={step.instruction}
-              onChange={(e) => updateStep(step.id, { instruction: e.target.value })}
-            />
-          </div>
-        </div>
+        </section>
       ))}
 
       <AIChatPanel guideId={id!} provider={provider} />

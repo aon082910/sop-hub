@@ -32,17 +32,29 @@ export default function PublicGuide() {
   if (!data) return <p style={{ padding: 40 }}>Loading...</p>;
 
   return (
-    <div style={{ maxWidth: 800, margin: "0 auto", padding: "40px 20px" }}>
+    <div className="reader">
       <h1>{data.guide.title}</h1>
-      <p style={{ color: "var(--muted)" }}>{data.guide.description}</p>
+      {data.guide.description && <p className="lead">{data.guide.description}</p>}
+      <p className="count">
+        {data.steps.length} {data.steps.length === 1 ? "step" : "steps"}
+      </p>
       {data.steps.map((s, i) => (
-        <div className="card" key={s.id}>
-          <h2>
-            Step {i + 1}: {s.title}
-          </h2>
-          <p>{s.instruction}</p>
-          {s.image_path && <img style={{ maxWidth: "100%", borderRadius: 8 }} src={`${api.base}/uploads/${s.image_path}`} alt="" />}
-        </div>
+        <section className="step" key={s.id}>
+          <div className="head">
+            <span className="num" aria-label={`Step ${i + 1}`}>
+              {i + 1}
+            </span>
+            <div className="words">
+              <h2>{s.title}</h2>
+              <p>{s.instruction}</p>
+            </div>
+          </div>
+          {s.image_path && (
+            <div className="shot">
+              <img src={`${api.base}/uploads/${s.image_path}`} alt="" />
+            </div>
+          )}
+        </section>
       ))}
     </div>
   );

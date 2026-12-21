@@ -85,7 +85,7 @@ export default function BrandingSettings() {
         Export PDF button is unchanged. Only the workspace owner can change them.
       </p>
       {!typstReady && (
-        <p style={{ color: "#b45309", fontSize: 13 }}>
+        <p className="warn" style={{ fontSize: 13 }}>
           Typst is not installed in this container, so branded export is unavailable until the image is updated.
         </p>
       )}
