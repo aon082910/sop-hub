@@ -1,6 +1,6 @@
 // Single sign-on with OpenID Connect (S-OIDC-1 to S-OIDC-10). Port of go/signin/oidc.go.
 //
-// The module does no HTTP. The app fetches the discovery document (check it with checkDiscovery), posts
+// This file does no HTTP (sso.js, optional, does). Without it the app fetches the discovery document (check it with checkDiscovery), posts
 // tokenForm(...) to the token endpoint, and checks the answer's id_token with checkIDToken.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -20,8 +20,9 @@ export const SSO_LIMIT_NAME = '(single sign-on)';
 /**
  * Every OIDC check throws this. kind says which rule failed: "config", "state", "provider", "binding",
  * "code", "malformed", "alg", "iss", "aud", "azp", "exp", "iat", "nbf", "nonce", "sub", "endpoint",
- * "discovery", "full", "id_token" (2.0.1: the token answer has no id_token, idTokenFrom). The message
- * holds no code, token, state or nonce (S-LOG-1).
+ * "discovery", "full", "id_token" (2.0.1: the token answer has no id_token, idTokenFrom), "token" (2.1,
+ * sso.js: the token endpoint could not be reached or refused). The message holds no code, token, state or
+ * nonce (S-LOG-1).
  */
 export class OIDCError extends Error {
   /** @param {string} kind */
@@ -221,7 +222,9 @@ export function idTokenFrom(answer) {
  * Whether an SSO sign-in must still pass the app's own second step (S-OIDC-8, S-OIDC-10, 2.0.1). Only a
  * hand-bound admin account does, and only while the app setting OIDC_PROVIDER_2FA (providerTwoFactor; off by
  * default) is off. Turn that setting on only when the app's client at the provider requires the provider's
- * second factor (Authelia: authorization_policy: two_factor). Other SSO accounts never do.
+ * second factor (Authelia: authorization_policy: two_factor). Other SSO accounts never do. admin means "this key
+ * was bound by hand" (2.0.2), not "the account is an admin now": pass true for every hand-bound key, so a demoted
+ * admin keeps the second step.
  * @param {boolean} admin
  * @param {boolean} providerTwoFactor
  * @returns {boolean}

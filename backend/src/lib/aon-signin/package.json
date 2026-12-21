@@ -1,12 +1,14 @@
 {
   "name": "aon-signin",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Node reference module of the AoN Sign-In Spec (SPEC.md in the repo root).",
   "private": true,
   "type": "module",
   "main": "./index.js",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./seal.js": "./seal.js",
+    "./sso.js": "./sso.js"
   },
   "engines": {
     "node": ">=22"

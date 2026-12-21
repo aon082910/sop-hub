@@ -1,13 +1,12 @@
-// The second step with an authenticator app (AoN Sign-In Spec 2.0.1, section 12, S-2FA-*): the secret at
+// The second step with an authenticator app (AoN Sign-In Spec 2.1.0, section 12, S-2FA-*): the secret at
 // rest, the code check with its replay guard, backup codes and the pending second step after a right
 // password. Optional per account: it is on when users.totp_secret is set. Single sign-on accounts never use
 // it (the provider asks for its own second factor, S-OIDC-10).
 
-import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import type { Request, Response } from "express";
 import { pool } from "../db/pool.js";
+import { Sealer, keyPath } from "../lib/aon-signin/seal.js";
 import { signin, limiter, limitKey, clientOf, logSignin, readCookie, setCookie, loginOf, type UserRow } from "./signin.js";
 
 const { SecondStep, totpVerify, useBackupCode } = signin;
@@ -18,62 +17,47 @@ export const STEP_COOKIE = "sophub_2fa";
 export const steps = new SecondStep();
 
 // ---- Secret at rest (S-2FA-2) -----------------------------------------------------------------------
-// AES-256-GCM with a random 12-byte nonce per secret and the account id as associated data, so a sealed
-// secret copied to another account does not open. The 32-byte key lives in its own file, outside the
+// AES-256-GCM with a random 12-byte nonce per secret and `user:<id>` as associated data, so a sealed
+// secret copied to another account does not open (the shared module's seal.js, S-2FA-9; the stored text is
+// the one earlier releases wrote). The 32-byte key lives in its own file, outside the
 // database (SOPHUB_KEY_FILE, default totp.key next to the uploads folder: /config/totp.key in the image),
 // owner-only, made at the first start. A database backup alone cannot open the secrets. If the key file is
 // lost, sign in with a backup code and set the authenticator up again, or use reset-password.
 
-export const KEY_FILE =
-  process.env.SOPHUB_KEY_FILE || path.join(path.dirname(process.env.UPLOAD_DIR || "/data/uploads"), "totp.key");
-let key: Buffer | null = null;
+export const KEY_FILE = keyPath(process.env.SOPHUB_KEY_FILE, path.dirname(process.env.UPLOAD_DIR || "/data/uploads"), "totp.key");
+let sealer: Sealer | null = null;
 
-export function loadKey(): Buffer {
-  if (key) return key;
-  let k: Buffer;
-  try {
-    k = fs.readFileSync(KEY_FILE);
-  } catch (err: any) {
-    if (err?.code !== "ENOENT") throw err;
-    const fresh = crypto.randomBytes(32);
-    fs.mkdirSync(path.dirname(KEY_FILE), { recursive: true });
-    try {
-      fs.writeFileSync(KEY_FILE, fresh, { mode: 0o600, flag: "wx" });
-      console.log(`SOP-Hub: made the key file for authenticator secrets (${KEY_FILE}). Back it up with /config.`);
-      k = fresh;
-    } catch (e: any) {
-      if (e?.code !== "EEXIST") throw e;
-      k = fs.readFileSync(KEY_FILE); // another process made it meanwhile
-    }
+/**
+ * The sealer, from the key file. The server calls it at start (it makes the file there, S-2FA-9); a command
+ * such as reset-password never needs it, so root never leaves a key file the server cannot read.
+ */
+export function loadKey(): Sealer {
+  if (sealer) return sealer;
+  sealer = Sealer.fromFile(KEY_FILE);
+  if (sealer.created) {
+    console.log(`SOP-Hub: made the key file for authenticator secrets (${KEY_FILE}). Back it up with /config.`);
+    // A new key while sealed secrets exist means the old key file is gone (S-2FA-9): say so.
+    pool
+      .query("SELECT 1 FROM users WHERE totp_secret IS NOT NULL OR totp_pending IS NOT NULL LIMIT 1")
+      .then((r) => {
+        if (r.rowCount) console.log("SOP-Hub: sealed authenticator secrets exist, so the old key file is missing: they cannot be opened. Sign in with a backup code and set the authenticator up again, or use reset-password.");
+      })
+      .catch(() => undefined);
   }
-  if (k.length !== 32) throw new Error(`the key file ${KEY_FILE} is not 32 bytes`);
-  key = k;
-  return key;
+  return sealer;
 }
 
-const aad = (userId: string) => Buffer.from(`user:${userId}`, "utf8");
+// The account id is the associated data, so a sealed secret copied to another account does not open (S-2FA-9).
+const aad = (userId: string) => `user:${userId}`;
 
 /** Seals a base32 secret for one account: base64 of nonce, ciphertext and tag. */
 export function seal(userId: string, secret: string): string {
-  const nonce = crypto.randomBytes(12);
-  const c = crypto.createCipheriv("aes-256-gcm", loadKey(), nonce);
-  c.setAAD(aad(userId));
-  const body = Buffer.concat([c.update(secret, "utf8"), c.final()]);
-  return Buffer.concat([nonce, body, c.getAuthTag()]).toString("base64");
+  return loadKey().seal(secret, aad(userId));
 }
 
 /** Opens a sealed secret, or returns null (wrong key file, another account's secret, damaged value). */
 export function unseal(userId: string, sealed: string | null): string | null {
-  try {
-    const raw = Buffer.from(String(sealed ?? ""), "base64");
-    if (raw.length < 12 + 16 + 1) return null;
-    const d = crypto.createDecipheriv("aes-256-gcm", loadKey(), raw.subarray(0, 12));
-    d.setAAD(aad(userId));
-    d.setAuthTag(raw.subarray(raw.length - 16));
-    return Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
+  return loadKey().open(sealed, aad(userId));
 }
 
 // ---- Codes ------------------------------------------------------------------------------------------

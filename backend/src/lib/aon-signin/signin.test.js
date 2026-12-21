@@ -65,7 +65,9 @@ function load() {
     'totp_rfc6238', 'totp_verify', 'totp_uri', 'backup_code', 'second_step', 'pkce', 'oidc_flow', 'id_token',
     'oidc_endpoint', 'oidc_discovery', 'subject_key', 'hash_verify_bounded', 'machine',
     // 2.0.1
-    'id_token_from', 'sso_second_step', 'oidc_link']) {
+    'id_token_from', 'sso_second_step', 'oidc_link',
+    // 2.1 (sso.test.js checks the sections of the optional files)
+    'limiter']) {
     if (!Array.isArray(c[section]) || c[section].length === 0) throw new Error(`cases.json is missing ${section}`);
   }
   return c;
@@ -666,4 +668,32 @@ test('conformance: oidc_link', () => {
       }
     }
   }
+});
+
+test('conformance: limiter', () => {
+  for (const c of cases.limiter) {
+    let clock = 1800000000;
+    const lim = new Limiter({ now: () => clock * 1000, maxPerClient: c.max_per_client });
+    /** @param {any[]} steps @param {string} at */
+    const run = (steps, at) => {
+      for (const [i, st] of steps.entries()) {
+        const key = limitKey(st.client ?? '', st.name ?? '');
+        if (st.op === 'fail') for (let n = 0; n < st.times; n++) lim.fail(key);
+        else if (st.op === 'spray') {
+          for (let k = 0; k < st.count; k++) for (let n = 0; n < st.times; n++) lim.fail(limitKey(st.client, `${st.prefix}${k}`));
+        } else if (st.op === 'success') lim.success(key);
+        else if (st.op === 'advance') clock += st.seconds;
+        else if (st.op === 'repeat') for (let n = 0; n < st.times; n++) run(st.steps, `${at}${i}.`);
+        else if (st.op === 'blocked') assert.equal(lim.blocked(key), st.want, `${c.name} step ${at}${i}`);
+        else assert.fail(`unknown op ${st.op}`);
+      }
+    };
+    run(c.steps, '');
+  }
+});
+
+test('limiter: a key without an address has no address cap', () => {
+  const lim = new Limiter();
+  for (let i = 0; i < 200; i++) lim.fail(`own key ${i}`);
+  assert.ok(!lim.blocked('own key 1') && !lim.blocked('other'));
 });
